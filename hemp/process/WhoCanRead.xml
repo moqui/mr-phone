@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-outline title="Who can read a conversation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>The line each conversation shows (plans/initial-design.md §5.4, requirement r0e5s): who can read its messages,
+        from what the room is, never from what it claims.</description>
+    <link type="designs" ref="story/Converse#a3f6u"/>
+    <link type="implements" artifact="service:mr.phone.ConversationServices.get#RoomReaders"/>
+    <trigger>a conversation is listed or a person's conversations are shown</trigger>
+    <step id="t5j2v"><text>if the room is end-to-end encrypted: "End-to-end encrypted", with the lock; nothing else</text></step>
+    <step id="t8c4h"><text>else every reader, the most exposed first: anyone on the mesh channel, when a mesh bridge carries it or
+        a radio follows it; your carrier, when it is a phone room or an SMS, SIM or RCS bridge carries it; and your server,
+        always. A bridge counts whichever way it carries messages: in, out or both</text></step>
+    <step id="t1x6r"><text>the line names them all, "… can read these messages" ("Your server can read these messages" for a
+        plain room alone), with no lock</text></step>
+    <step id="t3n9e"><text>the network: the names of all the room's bridges; SMS for a phone room with none; MR Moqui for a room
+        on no other network</text></step>
+</process-outline>

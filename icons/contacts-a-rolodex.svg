@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- MR Contacts option A: a rotary card file (recommended: same era as the MR Phone telephone) -->
+  <rect width="108" height="108" rx="24" fill="#7A3B2E"/>
+  <path d="M30 78h48l6 10H24z" fill="#F4E9D8"/>
+  <rect x="50" y="62" width="8" height="18" fill="#F4E9D8"/>
+  <circle cx="54" cy="62" r="5" fill="#7A3B2E" stroke="#F4E9D8" stroke-width="3"/>
+  <rect x="29" y="30" width="38" height="28" rx="3" fill="#E7D7BE" transform="rotate(-14 48 44)"/>
+  <rect x="41" y="30" width="38" height="28" rx="3" fill="#EEDFC8" transform="rotate(14 60 44)"/>
+  <rect x="34" y="26" width="40" height="30" rx="3" fill="#F4E9D8"/>
+  <rect x="36" y="22" width="12" height="6" rx="2" fill="#F4E9D8"/>
+  <circle cx="45" cy="38" r="5" fill="#7A3B2E"/>
+  <path d="M37 50c1-5 4-7 8-7s7 2 8 7z" fill="#7A3B2E"/>
+  <rect x="56" y="35" width="13" height="3" rx="1.5" fill="#7A3B2E"/>
+  <rect x="56" y="42" width="10" height="3" rx="1.5" fill="#7A3B2E"/>
+</svg>

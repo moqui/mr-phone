@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<screen-outline title="Person Screen" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>One person's thread across the networks they use (plans/initial-design.md §5.2): the person as the user's
+        people join their addresses (ChatPerson, ChatPersonAddress), opened from a conversation's Person.</description>
+    <link type="implements" artifact="screen:component://mr-phone/screen/Phone/Person.xml"/>
+    <section id="s7m3x" title="The person">
+        <element id="e6t2b" kind="table" label="Their conversations">
+            <shows>the person's name and how many conversations on which networks; each conversation with its network and
+                who can read it, opening it</shows>
+            <link type="designs" ref="story/Converse#a6e0r"/>
+            <link type="implements" artifact="form:component://mr-phone/screen/Phone/Person.xml#PersonRooms"/>
+        </element>
+        <element id="e9w5k" kind="table" label="Their messages">
+            <shows>the latest messages of every conversation merged by the time they were sent, oldest first, each with its
+                network and sender; an encrypted conversation's are decrypted on the device in the browser (the server sends
+                only their ciphertext), and say to open the conversation where the device cannot read them and in the
+                terminal</shows>
+            <link type="designs" ref="story/Converse#a6e0r"/>
+            <link type="implements" artifact="form:component://mr-phone/screen/Phone/Person.xml#PersonMessages"/>
+        </element>
+    </section>
+    <section id="s2q8j" title="Composer">
+        <element id="e4d1n" kind="form" label="Message and network">
+            <shows>a message; Send on, the network picker beside Send: the person's conversations that are not encrypted,
+                their best way first, the one last sent to picked again; with none, a line that says to open an encrypted
+                conversation to write there</shows>
+            <interaction>Send clicked</interaction>
+            <response>the message goes to the conversation picked and the thread shows again with it</response>
+            <link type="designs" ref="story/Converse#a2w9e"/>
+            <link type="designs" ref="story/Converse#a6e0r"/>
+            <link type="implements" artifact="form:component://mr-phone/screen/Phone/Person.xml#SendToPerson"/>
+            <link type="implements" artifact="transition:component://mr-phone/screen/Phone/Person.xml#send:any"/>
+        </element>
+    </section>
+</screen-outline>

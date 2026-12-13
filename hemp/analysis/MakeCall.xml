@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/MakeCall" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Read on mr-moqui origin/master, 2026-12-12 (plans/initial-design.md §4, §5.5); P4 (calls that hold, part
+        1) changed n8w5c, n3k9r, n9e4p and n4m8q on 2026-12-13; P5 (part 2, the mr-moqui branch calls-ladder-2) changed
+        n0b3x, n2h7t, n7d0u, n1s6g and n9e4p the same day.</description>
+    <overlap id="n4m8q" extent="full">
+        <text>Calls to numbers through the trunk with a granted caller ID, the Dialer and Telecom on Android. A trunk whose
+            provider profile takes wideband audio (Telnyx) offers Opus and G.722 before PCMU and PCMA, and its answers
+            keep that order (Voice.js PROFILE_CODECS, moqui-sip sdp.rs codec_order), so the call is HD where the provider
+            carries Opus or G.722, with G.711 the fallback; not checked against the live trunk yet.</text>
+        <link type="analysed" ref="story/MakeCall#a6u3w"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Calls/Dialer.xml"/>
+    </overlap>
+    <overlap id="n0b3x" extent="partial">
+        <text>Call-through (P5; mr-moqui docs/interfaces/SIP.md "Step 3: the carrier network"): a voice admin routes a
+            number to the Owner (PhoneNumber PnrCallThrough, CallThroughAccess). With no data the phone dials it over the
+            carrier and sends 2*destination*counter*code# by DTMF, the code an HMAC under the call-through key it kept
+            while it had data (get#CallThroughKey); the server takes it only from the SIM number and once (the counter must
+            grow), and from another phone the PIN, then the destination (CallHandoff.js route). The call goes out under
+            the full voice fraud policy, the deployment's calls a day included, with the Owner's own number as caller ID
+            (Voice.js callThrough). Wrong keys block only the caller that sent them (PINs also per access number), and a
+            valid code from the SIM is never blocked; a flood of wrong codes from one caller ID, the SIM's too (30 in an
+            hour), logs a security warning and slows that caller's codes to one checked a minute. The call-through key
+            is cleared when the device key it was made for is revoked or signs out. The SIM number's codes are the
+            Owner's own texts (their day, never the sign-in codes' budget), at most 5 a day and 3 to one number a day.
+            An encrypted call that step 3 does not serve offers "Call back by carrier": the other person's number comes
+            only to the phone's call socket as its leg binds (the handoff frame, no key), never in a view, and the
+            phone places it through the call-through. Checked in specs
+            (framework CallHandoff.spec.js) and the phone's codes in Rust (tauri-plugin-sim-dialer handoff_tests.rs); not
+            on a phone or against the live trunk.</text>
+        <link type="analysed" ref="story/MakeCall#a0e7b"/>
+        <link type="existing" artifact="service:org.moqui.call.CallHandoffServices.get#CallThroughKey"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Settings/PhoneFallback.xml"/>
+    </overlap>
+    <overlap id="n6y1e" extent="full">
+        <text>A call in rings the user's tabs and phones by push, through the number's route.</text>
+        <link type="analysed" ref="story/MakeCall#a8n5r"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Settings/Phone.xml"/>
+    </overlap>
+    <overlap id="n2h7t" extent="partial">
+        <text>The mobile rings at the same time as the user's tabs and phones, as a call through the trunk. P5: the
+            mobile's answer counts only with its 1 ("Press 1 to take this call", CallLeg.confirmDigit), so the carrier's
+            voicemail never takes the call; and a forward presents the caller's own number where the trunk's profile
+            allows it (Telnyx, a PBX: with ours as its Diversion header; Voice.js FORWARD_CALLER_ID_PROFILES), not
+            verified live. Not built: ringing the mobile at once when the server has no connection to the phone.</text>
+        <link type="analysed" ref="story/MakeCall#a3d9t"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Settings/CallHandling.xml"/>
+    </overlap>
+    <overlap id="n8w5c" extent="full">
+        <text>The quality icon from getStats with "Your network is weak" and "Reconnecting…" (Comms-Messaging §8.3 row 14),
+            and at step 2 "Weak network: audio only, lower quality" (m-call-network in WebrootCall.js).</text>
+        <link type="analysed" ref="story/MakeCall#a5k6f"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Calls/Call.xml"/>
+    </overlap>
+    <overlap id="n3k9r" extent="partial">
+        <text>Step 2 (P4; mr-moqui docs/interfaces/WebRTC.md "Low-bitrate audio", with the spike's decision: 20 ms frames
+            kept, only the bitrate lowered, as longer frames need a renegotiation). The page lowers the microphone
+            sender's maxBitrate to 18 kbit/s and stops its camera after 3 s of bad getStats measures, and goes back to
+            32 kbit/s after 10 s of good ones (WebrootCall.js audioStep, setAudioStep), with no renegotiation and no
+            hang-up; each change is noted on the leg (note#OwnLegQuality). A SIP leg with Opus does the same from the
+            far end's RTCP reports (moqui-sip media.rs PhoneMedia, moqui-rtc audio/ladder.rs Ladder, moqui-audio
+            OpusEncoder set_bitrate). The camera's encodings follow the step whatever the camera's state, so a camera
+            turned on at step 2 waits, and the label says so. A browser codes FEC for the loss in the receiver reports
+            it gets: at 18 kbit/s libopus codes it from about 11% expected loss (at 16 kbit/s only from about 22%,
+            which a browser never sets). The media server passes each receiver's loss back to the sender in those
+            reports (moqui-rtc sfu/peer.rs relay_loss, the worst subscriber's loss combined with the uplink's; str0m
+            at moqui's branch with StreamRx::set_downstream_loss, not pushed yet), so a sender on a clean uplink codes
+            FEC for a lossy downlink; TWCC and so congestion control still see only the uplink. In memory, on an
+            encrypted call (no RED): 5% random loss conceals 0.8% and 0.2% (under 2% both ways); 20% bursts at step 2
+            recover 53 and 36 frames from FEC, with a longest gap of 140 ms against a longest burst of 8 packets each
+            way. Checked in memory only (moqui-rtc sfu/audio_loss_tests.rs, moqui-sip media_rtcp_tests.rs): not yet
+            in a browser, in the WebView or on a real network; the ViSQOL score is not run. Known gaps: FEC brings back
+            only one frame per burst, so a burst of over about 11 packets still leaves a gap over 200 ms (the
+            in-memory model's bursts are not capped); the relayed loss lags the downlink by up to about 15 s (reports
+            every 5 s); it is not relayed across media nodes.</text>
+        <link type="analysed" ref="story/MakeCall#a2v1y"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Calls/Call.xml"/>
+        <link type="existing" artifact="service:org.moqui.call.CallServices.note#OwnLegQuality"/>
+    </overlap>
+    <overlap id="n7d0u" extent="partial">
+        <text>Step 3 (P5; mr-moqui docs/interfaces/SIP.md "Step 3: the carrier network"): a phone's browser leg gets a
+            random handoff key as it binds (CallHandoffKey, sent on its call socket only; the phone keeps it in memory,
+            tauri-plugin-sim-dialer handoff.rs). The phone starts its handoff 4 s after the page's join that did not
+            connect: the call-through number, then 1*leg*counter*code# by DTMF; the server takes each code once and joins
+            that call to the same CallSession as the Owner's carrier leg (CltCarrier). The server starts its own after 12
+            s with no audio from the leg (moqui-rtc SfuEvent::MediaSilent, note#NoMedia): the others hear "One moment",
+            the SIM gets a proof text (an HMAC of the leg and the time) and then a call from the call-through number,
+            which the phone, as the default SMS app, answers at once only after a good proof (else it rings, labelled
+            "Continue your call?"); emergency calls are never touched. The first carrier leg to connect wins. An
+            end-to-end encrypted call gets no carrier leg unless the Owner's setting allows it (D8, off by default); then
+            it is lowered and both sides see "Encrypted to the server only" on every screen: the call's view has one
+            label field (encryption: e2ee, lowered or server) that the web page, its ring card, the chat label, the
+            terminal call screen and the active calls list show (BasicCommsCalls.spec.js). Checked: in memory (moqui-rtc
+            ladder_tests.rs: total data loss tells step 3 within 13 s and keeps one room, a Wi-Fi to data change never
+            does), in specs (CallHandoff.spec.js), the phone's rules in Rust (handoff_tests.rs). Not checked: on a
+            phone, in a browser, against the live trunk; the proof text's delivery to a SIM with no data; the WebView's
+            SFrame lowering.</text>
+        <link type="analysed" ref="story/MakeCall#a9x4g"/>
+        <link type="existing" artifact="service:org.moqui.call.CallHandoffServices.note#NoMedia"/>
+        <link type="existing" artifact="service:org.moqui.call.CallServices.bind#Connection"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Settings/PhoneFallback.xml"/>
+    </overlap>
+    <overlap id="n1s6g" extent="partial">
+        <text>move#Call moves a call to a new leg once its media connects. P5: from the Owner's carrier leg back to VoIP
+            too: the page waits for its data to be back for 10 s, moves the call (move#Call), and the server hangs the
+            carrier leg up once the new leg's media connects (Calls.js finishMove). Checked in memory and in specs; not on
+            a phone.</text>
+        <link type="analysed" ref="story/MakeCall#a4w2z"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Calls/Call.xml"/>
+    </overlap>
+    <overlap id="n5a2z" extent="partial">
+        <text>ICE restart on a network change, Android's NetworkWatch, the 60 s reconnect grace (Comms-Messaging §8.3
+            rows 10 and 11). Not checked on a real phone's radios.</text>
+        <link type="analysed" ref="story/MakeCall#a7m0j"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Calls/Call.xml"/>
+    </overlap>
+    <overlap id="n9e4p" extent="partial">
+        <text>Call history with the legs and their quality data. Each leg's CallLeg.qualityJson keeps its latest measures
+            and each audio step change with when and the measures then (Calls.js keepQuality): a browser leg's from the
+            page (note#OwnLegQuality), a trunk leg's from its RTCP and SRTCP reports (loss each way, jitter, round trip;
+            note#PhoneLeg quality, moqui-sip rtcp.rs). The history list marks a call whose legs went to low-bitrate audio
+            ("Weak network: audio only", find#Calls weakNetworkCount). P5: a step 3 shows as the Owner's carrier leg
+            (CltCarrier) beside the browser leg that left (CerMoved), with their times. Not built: the gap's own length
+            in the history, and a view of each change's measures.</text>
+        <link type="analysed" ref="story/MakeCall#a1q6l"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Calls/History.xml"/>
+        <link type="existing" artifact="service:org.moqui.call.CallServices.find#Calls"/>
+        <link type="existing" artifact="service:org.moqui.call.VoiceServices.note#PhoneLeg"/>
+    </overlap>
+</analysis>

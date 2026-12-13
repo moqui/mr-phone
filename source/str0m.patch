@@ -1,0 +1,258 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 6963afbc..3a012835 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,7 @@
+ # Unreleased
+ 
++  * Add `StreamRx::set_downstream_loss` so a forwarding server's receiver reports carry the loss further down the path
++
+ # 0.25.0
+ 
+   * Reject SDP with conflicting RTX apt values instead of panicking #1113
+diff --git a/Cargo.toml b/Cargo.toml
+index 1fe3c973..70e25bdd 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -40,8 +40,12 @@ exclude = ["crates/fuzz"]
+ [workspace.dependencies]
+ # Internal crates
+ str0m = { version = "0.25.0", path = ".", default-features = false }
+-str0m-proto = { version = "0.8.0", path = "crates/proto", default-features = false }
+-is = { version = "0.12.0", path = "crates/is", default-features = false }
++# Fork (moqui/0.25.0-reported-loss): `is` and `str0m-proto` come from crates.io, not the workspace paths. A project that
++# takes this fork by path or git then keeps the `is` it locked (0.12.1, with the ICE-lite nomination follow and the
++# port-0 candidate drop that crates/is 0.12.0 does not have). crates/proto is the same as str0m-proto 0.8.0 on
++# crates.io; one copy keeps `is` and str0m on the same types.
++str0m-proto = { version = "0.8.0", default-features = false }
++is = { version = "0.12.1", default-features = false }
+ str0m-netem = { version = "0.5.0", path = "crates/netem" }
+ str0m-aws-lc-rs = { version = "0.7.0", path = "crypto/aws-lc-rs" }
+ str0m-rust-crypto = { version = "0.7.0", path = "crypto/rust-crypto" }
+diff --git a/src/streams/receive.rs b/src/streams/receive.rs
+index 1ab2bbd0..489a7a13 100644
+--- a/src/streams/receive.rs
++++ b/src/streams/receive.rs
+@@ -9,7 +9,7 @@ use crate::rtp_::MidRid;
+ use crate::rtp_::SeqNoWindow;
+ use crate::rtp_::{Bitrate, DlrrItem, ExtendedReport, extend_u32};
+ use crate::rtp_::{Fir, FirEntry, Frequency, MediaTime, Remb};
+-use crate::rtp_::{Mid, Pli, Pt, ReceiverReport};
++use crate::rtp_::{Mid, Pli, Pt, ReceiverReport, ReceptionReport};
+ use crate::rtp_::{ReportBlock, ReportList, Rid, Rrtr, Rtcp};
+ use crate::rtp_::{RtcpFb, RtpHeader, SenderInfo, SeqNo};
+ use crate::rtp_::{SdesType, Ssrc};
+@@ -119,6 +119,15 @@ pub struct StreamRx {
+ 
+     /// The configured threshold before considering the lack of packets as going into paused.
+     pause_threshold: Duration,
++
++    /// Loss further down the path than this hop (0.0 to 1.0), set by [`StreamRx::set_downstream_loss`].
++    downstream_loss: Option<f32>,
++
++    /// Packets added to the reported cumulative loss for the downstream loss.
++    downstream_lost: i64,
++
++    /// The highest sequence number at the last reception report, for the interval's expected packets.
++    downstream_last_seq: Option<SeqNo>,
+ }
+ 
+ /// The last sender info we recieved.
+@@ -186,6 +195,9 @@ impl StreamRx {
+             paused: true,
+             need_paused_event: false,
+             pause_threshold,
++            downstream_loss: None,
++            downstream_lost: 0,
++            downstream_last_seq: None,
+         }
+     }
+ 
+@@ -257,6 +269,52 @@ impl StreamRx {
+         self.suppress_nack = suppress;
+     }
+ 
++    /// Set the loss further down the path than this hop, 0.0 to 1.0, or `None` for none.
++    ///
++    /// A forwarding server (an SFU) sets the loss its receivers of this stream report, so the
++    /// remote sender adapts (for example its FEC) to the whole path, not only to its own link.
++    /// The reception reports sent for this stream then carry the combined loss,
++    /// `1 - (1 - measured) * (1 - downstream)`, in both the fraction lost and the cumulative
++    /// number of packets lost. The measured loss is kept as it is in this stream's own stats.
++    /// It does not change transport-wide congestion control feedback (TWCC), which reports
++    /// only the packets this hop received.
++    pub fn set_downstream_loss(&mut self, loss: Option<f32>) {
++        self.downstream_loss = loss.map(|l| l.clamp(0.0, 1.0));
++    }
++
++    /// Raise a reception report's loss by the downstream loss
++    /// ([`StreamRx::set_downstream_loss`]): the fraction lost of this interval, and the
++    /// cumulative count by the extra packets of this interval.
++    fn apply_downstream_loss(&mut self, report: &mut ReceptionReport) {
++        let max_seq = self.register.as_ref().and_then(|r| r.max_seq());
++        let interval = match (max_seq, self.downstream_last_seq) {
++            (Some(now), Some(last)) => (*now).saturating_sub(*last),
++            _ => 0,
++        };
++        self.downstream_last_seq = max_seq;
++        if let Some(down) = self.downstream_loss {
++            let measured = f32::from(report.fraction_lost) / 256.0;
++            let combined = 1.0 - (1.0 - measured) * (1.0 - down);
++            let q8 = ((combined * 256.0) as u32).min(255) as u8;
++            if q8 > report.fraction_lost {
++                let extra = ((combined - measured) * interval as f32).round() as i64;
++                self.downstream_lost += extra;
++                report.fraction_lost = q8;
++            }
++        }
++        if self.downstream_lost > 0 {
++            // a signed 24 bit number (RFC 3550 6.4.1), clamped as the register clamps it
++            let lost = (i64::from(report.packets_lost as i32) + self.downstream_lost)
++                .clamp(-0x7fffff, 0x7fffff);
++            report.packets_lost = lost as i32 as u32;
++        }
++    }
++
++    fn reset_downstream_loss_counts(&mut self) {
++        self.downstream_lost = 0;
++        self.downstream_last_seq = None;
++    }
++
+     fn is_audio(&self) -> bool {
+         self.rtx.is_none() // this is maybe not correct, but it's all we got.
+     }
+@@ -721,12 +779,13 @@ impl StreamRx {
+         sender_ssrc: Ssrc,
+         feedback: &mut VecDeque<Rtcp>,
+     ) {
+-        let mut rr = self.create_receiver_report(now);
++        let (mut rr, measured) = self.create_receiver_report(now);
+         rr.sender_ssrc = sender_ssrc;
+ 
+         if !rr.reports.is_empty() {
+             let report = &rr.reports[rr.reports.len() - 1];
+-            self.stats.update_loss(report.fraction_lost);
++            self.stats
++                .update_loss(measured.unwrap_or(report.fraction_lost));
+             self.stats.jitter = report.jitter;
+         }
+ 
+@@ -742,14 +801,18 @@ impl StreamRx {
+         self.last_receiver_report = now;
+     }
+ 
+-    fn create_receiver_report(&mut self, now: Instant) -> ReceiverReport {
++    /// The receiver report, and the fraction lost this hop measured (before the downstream loss).
++    fn create_receiver_report(&mut self, now: Instant) -> (ReceiverReport, Option<u8>) {
+         let Some(mut report) = self.register.as_mut().and_then(|r| r.reception_report()) else {
+-            return ReceiverReport {
++            let rr = ReceiverReport {
+                 sender_ssrc: 0.into(), // set one level up
+                 reports: ReportList::new(),
+             };
++            return (rr, None);
+         };
+         report.ssrc = self.ssrc;
++        let measured = report.fraction_lost;
++        self.apply_downstream_loss(&mut report);
+ 
+         // The middle 32 bits out of 64 in the NTP timestamp (as explained in
+         // Section 4) received as part of the most recent RTCP sender report
+@@ -776,10 +839,11 @@ impl StreamRx {
+             0
+         };
+ 
+-        ReceiverReport {
++        let rr = ReceiverReport {
+             sender_ssrc: 0.into(), // set one level up
+             reports: report.into(),
+-        }
++        };
++        (rr, Some(measured))
+     }
+ 
+     fn create_extended_receiver_report(&self, now: Instant, sender_ssrc: Ssrc) -> ExtendedReport {
+@@ -907,6 +971,7 @@ impl StreamRx {
+         if let Some(r) = &mut self.register {
+             r.clear(max_seq_lookup(self.ssrc));
+         }
++        self.reset_downstream_loss_counts();
+ 
+         if self.register_rtx.is_some() {
+             self.register_rtx = self
+@@ -936,6 +1001,7 @@ impl StreamRx {
+ 
+         // Reset all SSRC-specific state
+         self.register = None;
++        self.reset_downstream_loss_counts();
+         self.red_recent.clear();
+         self.last_time = None;
+         self.last_clock_rate = None;
+@@ -989,6 +1055,7 @@ impl StreamRx {
+     /// > management).
+     pub fn reset_roc(&mut self, roc: u64) {
+         self.register = None;
++        self.reset_downstream_loss_counts();
+         self.register_rtx = None;
+         self.red_recent.clear();
+         self.reset_roc = Some(roc);
+@@ -1315,6 +1382,59 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn downstream_loss_raises_the_reported_loss_but_not_the_stats() {
++        let packets: Vec<(u16, u32)> = (0..50u16).map(|s| (s, u32::from(s) * 960)).collect();
++        let mut stream = stream_with(&packets);
++        let now = Instant::now();
++        let report = |stream: &mut StreamRx| {
++            let mut feedback = VecDeque::new();
++            stream.create_rr_and_update(now, 1.into(), &mut feedback);
++            match feedback.pop_front() {
++                Some(Rtcp::ReceiverReport(rr)) => rr.reports[0],
++                other => panic!("a receiver report, not {other:?}"),
++            }
++        };
++        // no downstream loss: the measured loss, none
++        let first = report(&mut stream);
++        assert_eq!((first.fraction_lost, first.packets_lost), (0, 0));
++
++        stream.set_downstream_loss(Some(0.2));
++        let header = |seq: u16| RtpHeader {
++            payload_type: Pt::new_with_value(111),
++            sequence_number: seq,
++            timestamp: u32::from(seq) * 960,
++            ssrc: 7.into(),
++            ..Default::default()
++        };
++        // 100 more packets, 10 of them lost on this hop: 1 - 0.9 * 0.8 = 28% combined
++        for seq in (50..150u16).filter(|s| s % 10 != 0) {
++            let h = header(seq);
++            let seq_no = stream.extend_seq(&h, false, |_| None);
++            stream.update_register(now, &h, Frequency::FORTY_EIGHT_KHZ, false, seq_no);
++        }
++        let second = report(&mut stream);
++        assert_eq!(second.fraction_lost, 71, "{second:?}");
++        // 10 lost here and 18 more for the downstream loss of the 100 expected
++        assert_eq!(second.packets_lost, 28, "{second:?}");
++        let measured = stream.stats.loss.unwrap();
++        assert!((measured - 25.0 / 255.0).abs() < 1e-6, "{measured}");
++
++        // the extra count stays in the cumulative loss after the downstream loss ends
++        stream.set_downstream_loss(None);
++        for seq in 150..200u16 {
++            let h = header(seq);
++            let seq_no = stream.extend_seq(&h, false, |_| None);
++            stream.update_register(now, &h, Frequency::FORTY_EIGHT_KHZ, false, seq_no);
++        }
++        let third = report(&mut stream);
++        assert_eq!(
++            (third.fraction_lost, third.packets_lost),
++            (0, 28),
++            "{third:?}"
++        );
++    }
++
+     #[test]
+     fn rtx_tracks_rollover_and_reordering_only_after_receipt() {
+         let mut stream = rtx_stream();

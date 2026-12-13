@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<screen-outline title="Search Screen" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>The search of messages across every conversation (plans/initial-design.md §5.2, requirement r4c9y): by words,
+        person, kind and date, over the rooms the server can read. An end-to-end encrypted conversation is searched on the
+        device, in the conversation's own search (moqui.chat.searchSealed, with the same filters).</description>
+    <link type="implements" artifact="screen:component://mr-phone/screen/Phone/Search.xml"/>
+    <section id="s1h5d" title="Search">
+        <element id="e3p8w" kind="form" label="Words, person, kind and date">
+            <shows>the words; the person (the user's own people); the kind (photos, videos, voice notes, files, links); the
+                days from and through; a line that says encrypted conversations are searched on the device, and how many of
+                the person's are</shows>
+            <interaction>Search clicked</interaction>
+            <response>the messages that meet every filter given show below, newest first</response>
+            <link type="designs" ref="story/Converse#a1z8v"/>
+            <link type="implements" artifact="form:component://mr-phone/screen/Phone/Search.xml#FindMessages"/>
+        </element>
+        <element id="e6r1k" kind="table" label="Messages found">
+            <shows>in pages; each the conversation (it opens there, at the message, or at its thread), its network, the
+                sender, the message's text, when, and whether it is a reply in a thread</shows>
+            <link type="designs" ref="story/Converse#a1z8v"/>
+            <link type="implements" artifact="form:component://mr-phone/screen/Phone/Search.xml#MessageResults"/>
+        </element>
+    </section>
+</screen-outline>

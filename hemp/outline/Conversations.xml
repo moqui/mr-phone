@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<screen-outline title="Conversations Screen" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>MR Phone's home: every conversation of every network in one list, with its network and who can read it
+        (plans/initial-design.md §5.2, §5.4). The rooms are BasicComms' chat rooms, read as the signed-in user; the conversation
+        itself opens in BasicComms' Chat, mounted under the app.</description>
+    <link type="implements" artifact="screen:component://mr-phone/screen/Phone/Conversations.xml"/>
+    <section id="s4f8q" title="Header">
+        <element id="e5c2m" kind="button" label="Mark all read">
+            <shows>only when a conversation has unread messages; asks first, with the count</shows>
+            <interaction>clicked and confirmed</interaction>
+            <response>every conversation is read; the list shows again with the count of conversations marked</response>
+            <link type="designs" ref="story/Converse#a8k1d"/>
+            <link type="implements" artifact="transition:component://mr-phone/screen/Phone/Conversations.xml#markAllRead:any"/>
+        </element>
+        <element id="e7s3q" kind="link" label="Search messages">
+            <shows>always</shows>
+            <interaction>clicked</interaction>
+            <response>the search of messages across every conversation opens (outline/Search)</response>
+            <link type="designs" ref="story/Converse#a1z8v"/>
+        </element>
+        <element id="e1v7d" kind="field" label="Folders and search">
+            <shows>All, Unread (its count), Archived, Spam and blocked (its count); a search by name or topic</shows>
+            <interaction>a folder clicked, or a search found</interaction>
+            <response>the list shows that folder or what the search finds</response>
+            <link type="designs" ref="story/Converse#a3f6u"/>
+            <link type="designs" ref="story/Converse#a8k1d"/>
+        </element>
+    </section>
+    <section id="s9r2k" title="List">
+        <element id="e8n4r" kind="table" label="Conversation list">
+            <shows>pinned first, then by the last message, in pages; each the conversation's name (it opens the
+                conversation), its network, who can read it (the lock only where it is end-to-end encrypted), the last
+                message (an encrypted one says only that it is encrypted), when and the unread count</shows>
+            <link type="designs" ref="story/Converse#a3f6u"/>
+            <link type="implements" artifact="form:component://mr-phone/screen/Phone/Conversations.xml#ConversationList"/>
+            <field id="f3k9w" label="Who can read">
+                <description>End-to-end encrypted (ChatRoom.encrypted Y), with the lock; else every reader named: anyone on
+                    the mesh channel (a mesh bridge or a radio's follow), your carrier (a phone room, CrtExternal, or a
+                    room mapped to an SMS, SIM or RCS bridge) and your server (every room that is not end-to-end
+                    encrypted), as "… can read these messages"; a bridge counts whichever way it carries messages</description>
+                <link type="maps" artifact="field:moqui.chat.ChatRoom.encrypted"/>
+            </field>
+            <field id="f6p1m" label="Network">
+                <description>the networks of the room's bridges, in, out or both (ChatBridge.typeEnumId's description); SMS
+                    for a phone room; MR Moqui for a room on no other network</description>
+                <link type="maps" artifact="field:moqui.chat.ChatBridge.typeEnumId"/>
+            </field>
+        </element>
+        <element id="e2h6t" kind="button" label="Row actions">
+            <shows>Person, when the conversation is one person's; More: Pin or Unpin, Mute or Unmute, Archive or Unarchive,
+                Block (a one-to-one or phone conversation), Report spam (a phone conversation); in Spam and blocked, Not spam
+                and Unblock; Delete (for the user: they leave it; a one-to-one conversation comes back with its next
+                message)</shows>
+            <interaction>an action clicked; Block, Report spam and Delete confirmed, naming the conversation</interaction>
+            <response>the user's own setting of that conversation changes, or it leaves their list, and the list shows
+                again</response>
+            <link type="designs" ref="story/Converse#a8k1d"/>
+            <link type="designs" ref="story/Converse#a6e0r"/>
+            <link type="implements" artifact="transition:component://mr-phone/screen/Phone/Conversations.xml#setPinned:any"/>
+            <link type="implements" artifact="transition:component://mr-phone/screen/Phone/Conversations.xml#setMuted:any"/>
+            <link type="implements" artifact="transition:component://mr-phone/screen/Phone/Conversations.xml#setArchived:any"/>
+            <link type="implements" artifact="transition:component://mr-phone/screen/Phone/Conversations.xml#block:any"/>
+            <link type="implements" artifact="transition:component://mr-phone/screen/Phone/Conversations.xml#unblock:any"/>
+            <link type="implements" artifact="transition:component://mr-phone/screen/Phone/Conversations.xml#reportSpam:any"/>
+            <link type="implements" artifact="transition:component://mr-phone/screen/Phone/Conversations.xml#notSpam:any"/>
+            <link type="implements" artifact="transition:component://mr-phone/screen/Phone/Conversations.xml#deleteConversation:any"/>
+        </element>
+    </section>
+</screen-outline>

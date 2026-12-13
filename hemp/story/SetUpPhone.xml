@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-story title="Set up the phone" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>The two APKs, the numbers and the provider (plans/initial-design.md §3, §5.1, §5.8, decision D0).</description>
+    <activity id="a4c8z" actors="PhoneAdministrator"><action>records the VoIP provider's trunk and the Owner's numbers</action></activity>
+    <activity id="a9m3p" actors="Owner VoIPProvider"><action>record the port of the Owner's number to the provider</action></activity>
+    <activity id="a1t7x" actors="Owner"><action>records the install of MR Phone and MR Contacts and one sign-in for both</action></activity>
+    <activity id="a6b2q" actors="Owner"><action>records MR Phone as the default phone and SMS app</action></activity>
+    <activity id="a0r5k" actors="Owner"><action>records the SIM line for the cellular fallback and the call-through PIN</action></activity>
+    <activity id="a3u8h" actors="Owner"><action>records which numbers are for business and which are personal, and who answers each</action></activity>
+</process-story>

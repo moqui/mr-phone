@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+directory=$(cd "$(dirname "$0")" && pwd)
+cd "$directory/../../../../.."
+case "${1:-}" in
+    phone)
+        export MOQUI_ANDROID_APP_ID=org.moqui.phone MOQUI_ANDROID_APP_LABEL="MR Phone"
+        export MOQUI_ANDROID_PUSH_KINDS=call,chat,contacts,notice,sim
+        flags=(--phone)
+        ;;
+    contacts)
+        export MOQUI_ANDROID_APP_ID=org.moqui.contacts MOQUI_ANDROID_APP_LABEL="MR Contacts"
+        export MOQUI_ANDROID_PUSH_KINDS=contacts
+        flags=()
+        ;;
+    *) echo 'Use android/build phone or android/build contacts' >&2; exit 2 ;;
+esac
+export MOQUI_CLIENT_CONF="$directory/$1.xml"
+if [[ -z "${MOQUI_ANDROID_RES:-}" ]]; then
+    export MOQUI_ANDROID_RES="$PWD/target/android-launcher/$1"
+    "$directory/launcher" "$1" "$MOQUI_ANDROID_RES"
+fi
+shift
+exec ./moq android build "${flags[@]}" "$@"

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<entity-facade-xml type="seed-initial">
+    <!-- MR Phone and MR Contacts: the members of MR_PHONE_USERS may open them, with ADMIN; ALL_USERS, which every account
+        holds, grants neither. Each service under them checks the user's own rooms and people (org.moqui.chat). -->
+    <moqui.security.UserGroup userGroupId="MR_PHONE_USERS" description="MR Phone users"/>
+    <artifactGroups artifactGroupId="MR_PHONE" description="MR Phone and MR Contacts (via their root screens)">
+        <artifacts artifactName="component://mr-phone/screen/Phone.xml" artifactTypeEnumId="AT_XML_SCREEN" inheritAuthz="Y"/>
+        <artifacts artifactName="component://mr-phone/screen/Contacts.xml" artifactTypeEnumId="AT_XML_SCREEN" inheritAuthz="Y"/>
+        <artifacts artifactName="component://mr-phone/screen/Mobile.xml" artifactTypeEnumId="AT_XML_SCREEN" inheritAuthz="Y"/>
+        <!-- The shell fetches active calls at the configured BasicComms mount, even from another app. -->
+        <artifacts artifactName="component://basic-comms/screen/BasicComms/Calls.xml" artifactTypeEnumId="AT_XML_SCREEN" inheritAuthz="Y"/>
+        <authz artifactAuthzId="MR_PHONE_ADMIN" userGroupId="ADMIN" authzTypeEnumId="AUTHZT_ALWAYS" authzActionEnumId="AUTHZA_ALL"/>
+        <authz artifactAuthzId="MR_PHONE_USERS" userGroupId="MR_PHONE_USERS" authzTypeEnumId="AUTHZT_ALLOW" authzActionEnumId="AUTHZA_ALL"/>
+    </artifactGroups>
+</entity-facade-xml>

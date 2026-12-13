@@ -1,0 +1,340 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<!-- MR Phone's conversations (plans/initial-design.md §5.2, §5.4) over BasicComms' chat: the list of every network's rooms with
+    who can read each, one person's thread across their networks, and the search of messages across conversations. Nothing
+    of the chat data model is copied: the rooms, messages and people are org.moqui.chat's, read and written as the
+    signed-in user, whose own access those services check. These services add what the app shows: the network, the "who
+    can read" line, the merge of a person's rooms by time, and the search by person. -->
+<services xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-service-definition.xsd">
+
+    <!-- hemp: mr-phone:process/WhoCanRead -->
+    <service verb="get" noun="RoomReaders" allow-remote="false">
+        <description>Internal: who can read each room of roomList (rooms as org.moqui.chat.ChatServices find#Rooms gives them:
+            encrypted, roomTypeEnumId, bridgeNetworks), by chatRoomId in readerMap. readerKinds, every reader, the most
+            exposed first: e2ee alone (end-to-end encrypted: only its members' devices; the lock); else mesh (a mesh bridge
+            or a radio that follows the room: anyone on the mesh channel), carrier (a phone room, or a bridge of SMS, the
+            SIM or RCS: the carrier and the provider) and server (this server reads every room that is not end-to-end
+            encrypted, and each bridge reads what it carries). Every bridge counts, whichever way it carries messages (in,
+            out or both). readers is the first of readerKinds; readersText names all of them in the user's words; locked
+            only for e2ee, which comes only from the room's own encrypted; networkName, the networks the room reaches (SMS
+            for a phone room with none, MR Moqui for a room on no other).</description>
+        <in-parameters><parameter name="roomList" type="List" required="true"/></in-parameters>
+        <out-parameters><parameter name="readerMap" type="Map"/></out-parameters>
+        <actions>
+            <set field="readerMap" from="{}"/>
+            <set field="readerWords" from="{mesh: ec.l10n.localize('anyone on the mesh channel'), carrier: ec.l10n.localize('your carrier'),
+                server: ec.l10n.localize('your server')}"/>
+            <iterate list="roomList" entry="room">
+                <if condition="!room || !room.chatRoomId"><continue/></if>
+                <!-- every bridge, in, out or both, and a radio's follow: each network the room reaches reads what it carries -->
+                <set field="bridges" from="Array.from(room.bridgeNetworks || []).filter((bridge) => bridge)"/>
+                <set field="networkNames" from="Array.from(new Set(bridges.map((bridge) => bridge.networkName || bridge.network).filter((name) => name)))"/>
+                <set field="phone" from="room.roomTypeEnumId === 'CrtExternal' || bridges.some((bridge) => ['sms', 'sim', 'rcs'].includes(bridge.network))"/>
+                <set field="mesh" from="bridges.some((bridge) => bridge.meshFollow === true || !!bridge.meshChannel || ['meshcore', 'meshtastic'].includes(bridge.network))"/>
+                <set field="readerKinds" from="room.encrypted ? ['e2ee'] : [mesh ? 'mesh' : null, phone ? 'carrier' : null, 'server'].filter((kind) => kind)"/>
+                <set field="readerNames" from="readerKinds.filter((kind) => kind !== 'e2ee').map((kind) => readerWords[kind])"/>
+                <set field="whoText" from="readerNames.length &gt; 1 ? readerNames.slice(0, -1).join(', ') + ' ' + ec.l10n.localize('and') + ' ' + readerNames[readerNames.length - 1] : readerNames.join('')"/>
+                <set field="readersText" from="room.encrypted ? ec.l10n.localize('End-to-end encrypted')
+                    : ec.resource.expand('${who} can read these messages', '', {who: whoText.charAt(0).toUpperCase() + whoText.slice(1)})"/>
+                <set field="readerMap" from="Object.assign(readerMap, {[room.chatRoomId]: {readers: readerKinds[0], readerKinds, locked: readerKinds[0] === 'e2ee',
+                    readersText, networkName: networkNames.length ? networkNames.join(', ') : phone ? ec.l10n.localize('SMS') : 'MR Moqui'}})"/>
+            </iterate>
+        </actions>
+    </service>
+
+    <service verb="find" noun="Conversations">
+        <description>The signed-in user's conversations of every network, pinned first, then by the last message
+            (org.moqui.chat.ChatServices find#Rooms): folder all (not archived by the user, not in Spam), unread, archived
+            (the user's own archive) or spam (Spam and blocked); searchText matches the name and topic. Every filter applies
+            before the page (pageIndex, pageSize), and the page fields follow the list (conversationListCount,
+            conversationListPageIndex, PageSize, PageMaxIndex, PageRangeLow, PageRangeHigh). Each conversation has its
+            room's fields, its network and who can read it (get#RoomReaders), the last message's text (an encrypted room's
+            says only that it is encrypted), when in the user's zone, the unread count, the user's pin, mute and archive,
+            what may be done to it (canBlock: a one-to-one or a phone conversation; canReportSpam: a phone conversation)
+            and personKey, the person it is with (org.moqui.chat.ChatPeopleServices find#ChatPeople), when it is one
+            person's; deleteConfirm, Delete's question in the user's words. unreadTotal counts the unread messages of every conversation of the folder, on any page.</description>
+        <in-parameters>
+            <parameter name="folder" default-value="all"/>
+            <parameter name="searchText"/>
+            <parameter name="pageIndex" type="Integer" default="0"/>
+            <parameter name="pageSize" type="Integer" default="50"/>
+        </in-parameters>
+        <out-parameters>
+            <parameter name="conversationList" type="List"><parameter name="conversation" type="Map"/></parameter>
+            <parameter name="conversationListCount" type="Integer"/>
+            <parameter name="conversationListPageIndex" type="Integer"/>
+            <parameter name="conversationListPageSize" type="Integer"/>
+            <parameter name="conversationListPageMaxIndex" type="Integer"/>
+            <parameter name="conversationListPageRangeLow" type="Integer"/>
+            <parameter name="conversationListPageRangeHigh" type="Integer"/>
+            <parameter name="unreadTotal" type="Integer"/>
+            <parameter name="spamCount" type="Integer"/>
+        </out-parameters>
+        <actions><script><![CDATA[
+            const L = (text) => ec.l10n.localize(text)
+            const FILTERS = {unread: 'unread', spam: 'spam'}
+            const size = Math.max(1, Math.min(Number(pageSize) || 50, 200))
+            const index = Math.max(0, Number(pageIndex) || 0)
+            // the archive is the user's own: archived only in Archived, never in the other folders; Spam shows both
+            const archived = folder === 'archived' ? true : folder === 'spam' ? null : false
+            const out = ec.service.sync().name('org.moqui.chat.ChatServices.find#Rooms').parameters({filter: FILTERS[folder] || null,
+                searchText: searchText || null, archived, limit: size, pageIndex: index}).call() || {}
+            conversationList = []; unreadTotal = 0; spamCount = 0
+            conversationListCount = Number(out.roomCount || 0)
+            conversationListPageIndex = index
+            conversationListPageSize = size
+            conversationListPageMaxIndex = Math.max(Math.ceil(conversationListCount / size) - 1, 0)
+            conversationListPageRangeLow = 0
+            conversationListPageRangeHigh = 0
+            if (ec.message.hasError()) return
+            spamCount = Number(out.filteredCount || 0)
+            unreadTotal = Number(out.unreadTotal || 0)
+            const rooms = Array.from(out.roomList || [])
+            if (!rooms.length) return
+            const readers = ec.service.sync().name('mr.phone.ConversationServices.get#RoomReaders').parameter('roomList', rooms).call().readerMap || {}
+            // the person of each one-person room; a failure of the people's read leaves the rooms without one
+            ec.message.pushErrors()
+            let personOf = {}
+            try {
+                personOf = ec.service.sync().name('org.moqui.chat.ChatPeopleServices.find#ChatPeople').call()?.roomPersonMap || {}
+                if (ec.message.hasError()) { ec.logger.warn('The people of the conversations were not read: ' + ec.message.errorsString); personOf = {} }
+            } catch (err) {
+                ec.logger.warn('The people of the conversations were not read: ' + (err && err.message ? err.message : err))
+                personOf = {}
+            } finally {
+                ec.message.clearErrors()
+                ec.message.popErrors()
+            }
+            const when = (millis) => millis ? ec.l10n.format(new Date(Number(millis)), 'MMM d, h:mm a') : ''
+            for (const room of rooms) {
+                const reader = readers[room.chatRoomId] || {}
+                const last = room.lastMessage || null
+                const snippet = !last ? '' : last.encrypted ? L('Encrypted message') : last.hidden ? '' : last.redacted ? L('Message removed') : (last.snippet || '')
+                const phone = (reader.readerKinds || []).includes('carrier') && room.roomTypeEnumId === 'CrtExternal'
+                conversationList.push({chatRoomId: room.chatRoomId, name: room.displayName, roomType: room.roomType,
+                    networkName: reader.networkName || '', readers: reader.readers || 'server', readersText: reader.readersText || '',
+                    locked: !!reader.locked, lastText: (last && last.senderName && snippet ? last.senderName + ': ' : '') + snippet,
+                    lastWhen: when((last && last.sentDate) || room.lastEventDate), unreadCount: Number(room.unreadCount || 0),
+                    isPinned: !!room.isPinned, isMuted: !!room.isMuted, archivedByMe: !!room.archivedByMe, filtered: room.filtered || null,
+                    canBlock: room.roomTypeEnumId === 'CrtDirect' && (room.otherUserIdList || []).length === 1 || phone,
+                    canReportSpam: phone, personKey: personOf[room.chatRoomId] || null,
+                    deleteConfirm: ec.resource.expand(room.roomTypeEnumId === 'CrtDirect' ? 'Delete ${name} for you? It comes back with its next message.'
+                        : 'Delete ${name} for you? You leave the conversation.', '', {name: room.displayName || ''})})
+            }
+            conversationListPageRangeLow = index * size + 1
+            conversationListPageRangeHigh = index * size + conversationList.length
+        ]]></script></actions>
+    </service>
+
+    <service verb="get" noun="PersonThread">
+        <description>One person's thread across the networks they use: the person (personKey, as
+            org.moqui.chat.ChatPeopleServices find#ChatPeople gives the signed-in user's people; another key is not found),
+            their rooms (org.moqui.chat.ChatServices find#Rooms of those rooms alone) each with its network and who can read
+            it (get#RoomReaders), and the latest messages of every room (get#Timeline, perRoom each) merged by the time they
+            were sent, oldest first, at most limit. A message of an encrypted room has no text here (the server keeps
+            ciphertext): it carries the ciphertext (sealedJson, with eventSeq, sentDate and senderUserId) for the device to
+            decrypt, and text says to open it where the device cannot. sendRoomList are the rooms a message may be sent to
+            from here, those the user may post in that are not encrypted, the person's best way first (defaultRoomId);
+            encryptedRoomList, those that are, each opened to write there. A room that cannot be read is logged and left
+            out; the others are shown.</description>
+        <in-parameters>
+            <parameter name="personKey" required="true"/>
+            <parameter name="perRoom" type="Integer" default="30"/>
+            <parameter name="limit" type="Integer" default="100"/>
+        </in-parameters>
+        <out-parameters>
+            <parameter name="person" type="Map"/>
+            <parameter name="roomList" type="List"><parameter name="room" type="Map"/></parameter>
+            <parameter name="messageList" type="List"><parameter name="message" type="Map"/></parameter>
+            <parameter name="sendRoomList" type="List"><parameter name="room" type="Map"/></parameter>
+            <parameter name="encryptedRoomList" type="List"><parameter name="room" type="Map"/></parameter>
+            <parameter name="defaultRoomId"/>
+        </out-parameters>
+        <actions><script><![CDATA[
+            const L = (text) => ec.l10n.localize(text)
+            person = null; roomList = []; messageList = []; sendRoomList = []; encryptedRoomList = []; defaultRoomId = null
+            const people = ec.service.sync().name('org.moqui.chat.ChatPeopleServices.find#ChatPeople').call() || {}
+            if (ec.message.hasError()) return
+            const found = Array.from(people.personList || []).find((one) => one.personKey === personKey)
+            if (!found) { ec.message.addError(L('That person is not among your conversations')); return }
+            const roomIds = Array.from(new Set(Array.from(found.rooms || []).map((room) => room.chatRoomId).filter((id) => id)))
+            // the person's rooms only, as the list shows them: no cap of the user's other rooms comes before this
+            const mine = roomIds.length ? Array.from(ec.service.sync().name('org.moqui.chat.ChatServices.find#Rooms').parameters({chatRoomIdList: roomIds,
+                limit: roomIds.length}).call()?.roomList || []) : []
+            const readers = mine.length ? ec.service.sync().name('mr.phone.ConversationServices.get#RoomReaders').parameter('roomList', mine).call().readerMap || {} : {}
+            const when = (millis) => millis ? ec.l10n.format(new Date(Number(millis)), 'MMM d, h:mm a') : ''
+            const merged = []
+            for (const room of mine) {
+                const reader = readers[room.chatRoomId] || {}
+                const item = {chatRoomId: room.chatRoomId, name: room.displayName, networkName: reader.networkName || '', readers: reader.readers || 'server',
+                    readersText: reader.readersText || '', locked: !!reader.locked, encrypted: !!room.encrypted,
+                    label: (reader.networkName || '') + ' · ' + (room.displayName || '')}
+                roomList.push(item)
+                // each room on its own: one that cannot be read is logged and the others are shown
+                ec.message.pushErrors()
+                try {
+                    const page = ec.service.sync().name('org.moqui.chat.ChatServices.get#Timeline').parameters({chatRoomId: room.chatRoomId,
+                        limit: Math.max(1, Math.min(perRoom || 30, 100))}).call() || {}
+                    if (ec.message.hasError()) { ec.logger.warn(`The messages of room ${room.chatRoomId} were not read: ${ec.message.errorsString}`); continue }
+                    item.canPost = !!(page.access && page.access.canPost)
+                    for (const event of Array.from(page.eventList || [])) {
+                        if (event.type !== 'message' || event.threadRootEventSeq) continue
+                        const sealed = !event.redacted && event.encrypted ? event.encrypted : null
+                        const text = event.redacted ? L('Message removed') : sealed ? L('Encrypted message: open the conversation to read it')
+                            : String(event.bodyText || '').trim() || ((event.attachments || []).length ? L('A file') : '')
+                        merged.push({chatRoomId: room.chatRoomId, eventSeq: Number(event.eventSeq), sentDate: Number(event.sentDate || 0),
+                            whenText: when(event.sentDate), senderName: event.senderUserId === ec.user.userId ? L('You') : (event.senderName || ''),
+                            senderUserId: event.senderUserId || '', mine: event.senderUserId === ec.user.userId, text, networkName: item.networkName,
+                            encrypted: !!sealed, sealedJson: sealed ? JSON.stringify(typeof sealed === 'object' ? sealed : {}) : '',
+                            sealedEventSeq: sealed ? Number(event.encryptedEventSeq || event.eventSeq) : null,
+                            sealedSentDate: sealed ? Number(event.encryptedSentDate || event.sentDate || 0) : null})
+                    }
+                } catch (err) {
+                    ec.logger.warn(`The messages of room ${room.chatRoomId} were not read: ${err && err.message ? err.message : err}`)
+                } finally {
+                    ec.message.clearErrors()
+                    ec.message.popErrors()
+                }
+            }
+            merged.sort((left, right) => (left.sentDate - right.sentDate) || String(left.chatRoomId).localeCompare(String(right.chatRoomId)) || (left.eventSeq - right.eventSeq))
+            messageList = merged.slice(Math.max(0, merged.length - Math.max(1, limit || 100)))
+            // the rooms to send to from here: the person's best way first, then the newest
+            const best = found.best && found.best.chatRoomId ? found.best.chatRoomId : null
+            sendRoomList = roomList.filter((room) => room.canPost && !room.encrypted)
+                .sort((left, right) => (left.chatRoomId === best ? -1 : right.chatRoomId === best ? 1 : 0))
+            encryptedRoomList = roomList.filter((room) => room.encrypted)
+            defaultRoomId = sendRoomList.length ? sendRoomList[0].chatRoomId : null
+            person = {personKey: found.personKey, name: found.name || personKey, networkNames: Array.from(new Set(roomList.map((room) => room.networkName)
+                .filter((name) => name))).join(', '), roomCount: roomList.length}
+        ]]></script></actions>
+    </service>
+
+    <service verb="send" noun="PersonMessage">
+        <description>A text to one person on the network picked: chatRoomId, one of their rooms (get#PersonThread's
+            sendRoomList); bodyText, plain text, sent as paragraphs (org.moqui.comms.ChatScreenServices send#ChatMessage,
+            as the user). Refused with reasonCode notThisPerson for a room that is not one of the person's rooms the user is
+            in, and encryptedRoom for an encrypted one (it is written on the device, in the conversation), with no
+            message sent.</description>
+        <in-parameters>
+            <parameter name="personKey" required="true"/>
+            <parameter name="chatRoomId" required="true"/>
+            <!-- plain text, so "a < b" may be sent: every character is escaped into the body -->
+            <parameter name="bodyText" required="true" allow-html="any"/>
+        </in-parameters>
+        <out-parameters>
+            <parameter name="eventSeq" type="Integer"/>
+            <parameter name="reasonCode"/>
+        </out-parameters>
+        <actions>
+            <service-call name="org.moqui.chat.ChatPeopleServices.find#ChatPeople" out-map="people"/>
+            <set field="found" from="Array.from(people.personList || []).find((one) => one.personKey === personKey) || null"/>
+            <set field="theirs" from="!!found &amp;&amp; Array.from(found.rooms || []).some((room) => room.chatRoomId === chatRoomId)"/>
+            <if condition="theirs"><service-call name="org.moqui.chat.ChatServices.get#RoomAccess" in-map="{chatRoomId}" out-map="access"/></if>
+            <if condition="!theirs || !access || !access.isMember">
+                <set field="reasonCode" value="notThisPerson"/>
+                <return error="true" message="That conversation is not one of this person's"/>
+            </if>
+            <entity-find-count entity-name="moqui.chat.ChatRoom" count-field="sealedCount" disable-authz="true">
+                <econdition field-name="chatRoomId" from="chatRoomId"/><econdition field-name="encrypted" value="Y"/></entity-find-count>
+            <if condition="sealedCount &gt; 0">
+                <set field="reasonCode" value="encryptedRoom"/>
+                <return error="true" message="This conversation is end-to-end encrypted: open it to write there"/>
+            </if>
+            <set field="text" from="String(bodyText || '').replace(/\r\n?/g, '\n').trim()"/>
+            <if condition="!text"><return error="true" message="Write a message first"/></if>
+            <!-- plain text as paragraphs: a blank line between two, a line break within one, every character escaped -->
+            <set field="body" from="text.split(/\n{2,}/).map((part) => '&lt;p&gt;' + part.split('\n').map((line) => WebUtilities.encodeHtml(line)).join('&lt;br&gt;') + '&lt;/p&gt;').join('')"/>
+            <service-call name="org.moqui.comms.ChatScreenServices.send#ChatMessage" in-map="{chatRoomId, body}" out-map="sent"/>
+            <set field="eventSeq" from="sent.eventSeq ?? null"/>
+            <if condition="sent.reasonCode"><set field="reasonCode" from="sent.reasonCode"/></if>
+        </actions>
+    </service>
+
+    <service verb="find" noun="Messages">
+        <description>The messages of the signed-in user's conversations that match a search, across conversations
+            (org.moqui.chat.ChatServices search#ChatEvents, which reads only the rooms the user may read and leaves out the
+            encrypted ones: those are searched on the device, in the conversation). The filters: searchText; personKey (a
+            person of the user's people: their conversations only; another key is not found); kind (photos, videos, voice,
+            files, links); fromDate and thruDate (when it was sent, thruDate excluded). Thread replies are found too
+            (inThread). Each message: chatRoomId, eventSeq, threadRootEventSeq, conversation (its name), networkName,
+            senderName, whenText (in the user's zone) and snippet; newest first, paged (messageListCount and the page
+            fields). encryptedRoomCount: the person's conversations that are encrypted, which the search cannot read.
+            Nothing to find (no text and no filter): an empty list, no error.</description>
+        <in-parameters>
+            <parameter name="searchText"/>
+            <parameter name="personKey"/>
+            <parameter name="kind"/>
+            <parameter name="fromDate" type="Timestamp"/>
+            <parameter name="thruDate" type="Timestamp"/>
+            <parameter name="pageIndex" type="Integer" default="0"/>
+            <parameter name="pageSize" type="Integer" default="20"/>
+        </in-parameters>
+        <out-parameters>
+            <parameter name="messageList" type="List"><parameter name="message" type="Map"/></parameter>
+            <parameter name="messageListCount" type="Integer"/>
+            <parameter name="messageListPageIndex" type="Integer"/>
+            <parameter name="messageListPageSize" type="Integer"/>
+            <parameter name="messageListPageMaxIndex" type="Integer"/>
+            <parameter name="messageListPageRangeLow" type="Integer"/>
+            <parameter name="messageListPageRangeHigh" type="Integer"/>
+            <parameter name="encryptedRoomCount" type="Integer"/>
+            <parameter name="reasonCode"/>
+        </out-parameters>
+        <actions><script><![CDATA[
+            const L = (text) => ec.l10n.localize(text)
+            const size = Math.max(1, Math.min(Number(pageSize) || 20, 100))
+            const index = Math.max(0, Number(pageIndex) || 0)
+            messageList = []; encryptedRoomCount = 0; reasonCode = null
+            messageListCount = 0; messageListPageIndex = index; messageListPageSize = size
+            messageListPageMaxIndex = 0; messageListPageRangeLow = 0; messageListPageRangeHigh = 0
+            let chatRoomIdList = null
+            if (personKey) {
+                const people = ec.service.sync().name('org.moqui.chat.ChatPeopleServices.find#ChatPeople').call() || {}
+                if (ec.message.hasError()) return
+                const found = Array.from(people.personList || []).find((one) => one.personKey === personKey)
+                if (!found) { reasonCode = 'notThisPerson'; ec.message.addError(L('That person is not among your conversations')); return }
+                chatRoomIdList = Array.from(new Set(Array.from(found.rooms || []).map((room) => room.chatRoomId).filter((id) => id)))
+                encryptedRoomCount = Array.from(found.rooms || []).filter((room) => room.encrypted).length
+                if (!chatRoomIdList.length) return
+            }
+            const text = String(searchText || '').trim()
+            if (!text && !chatRoomIdList && !kind && !fromDate && !thruDate) return
+            const out = ec.service.sync().name('org.moqui.chat.ChatServices.search#ChatEvents').parameters({searchText: text || null, chatRoomIdList,
+                kind: kind || null, fromDate: fromDate || null, thruDate: thruDate || null, limit: size, pageIndex: index}).call() || {}
+            if (out.reasonCode) reasonCode = out.reasonCode
+            if (ec.message.hasError()) return
+            const events = Array.from(out.eventList || [])
+            const roomIds = Array.from(new Set(events.map((event) => event.chatRoomId)))
+            // the rooms of the page, for their names and networks (the user's own; a public room the user is not in keeps the search's name)
+            const rooms = roomIds.length ? Array.from(ec.service.sync().name('org.moqui.chat.ChatServices.find#Rooms').parameters({chatRoomIdList: roomIds,
+                includeArchived: true, limit: roomIds.length}).call()?.roomList || []) : []
+            const roomOf = Object.fromEntries(rooms.map((room) => [room.chatRoomId, room]))
+            const readers = rooms.length ? ec.service.sync().name('mr.phone.ConversationServices.get#RoomReaders').parameter('roomList', rooms).call().readerMap || {} : {}
+            const when = (millis) => millis ? ec.l10n.format(new Date(Number(millis)), 'MMM d, h:mm a') : ''
+            for (const event of events) {
+                const room = roomOf[event.chatRoomId] || {}
+                messageList.push({chatRoomId: event.chatRoomId, eventSeq: Number(event.eventSeq), threadRootEventSeq: event.threadRootEventSeq ?? null,
+                    inThread: event.threadRootEventSeq != null, conversation: room.displayName || event.roomName || event.chatRoomId,
+                    networkName: (readers[event.chatRoomId] || {}).networkName || 'MR Moqui',
+                    senderName: event.senderUserId && event.senderUserId === ec.user.userId ? L('You') : (event.senderName || ''),
+                    whenText: when(event.sentDate), snippet: event.snippet || ''})
+            }
+            messageListCount = Number(out.total || 0)
+            messageListPageMaxIndex = Math.max(Math.ceil(messageListCount / size) - 1, 0)
+            messageListPageRangeLow = messageList.length ? index * size + 1 : 0
+            messageListPageRangeHigh = index * size + messageList.length
+        ]]></script></actions>
+    </service>
+</services>

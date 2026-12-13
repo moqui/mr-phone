@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<requirements xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>The requirement statements, from the Owner's requests of 2026-12-12 and Google Messages' feature list
+        (plans/initial-design.md §1, §2). Design values (seconds, bitrates) are in the plan, not here.</description>
+    <requirement id="r5k2w">
+        <text>A call does not drop while any network the phone has can carry voice, and it returns to the best path when
+            it can, in the same call.</text>
+        <link type="requires" ref="story/MakeCall#a2v1y"/>
+        <link type="requires" ref="story/MakeCall#a9x4g"/>
+        <link type="requires" ref="story/MakeCall#a4w2z"/>
+        <link type="requires" ref="story/MakeCall#a7m0j"/>
+    </requirement>
+    <requirement id="r8m3c">
+        <text>Call audio is wideband wherever both ends allow it, stays understandable under heavy packet loss, and the
+            app never claims HD on a narrowband path.</text>
+        <link type="requires" ref="story/MakeCall#a6u3w"/>
+        <link type="requires" ref="story/MakeCall#a5k6f"/>
+    </requirement>
+    <requirement id="r2t9v">
+        <text>A call can start and be taken with no data connection, with the Owner's own number.</text>
+        <link type="requires" ref="story/MakeCall#a0e7b"/>
+        <link type="requires" ref="story/MakeCall#a3d9t"/>
+    </requirement>
+    <requirement id="r6p1x">
+        <text>Only the Owner's own phone can take over a call on the carrier network. A call from a spoofed number
+            cannot.</text>
+        <link type="requires" ref="story/MakeCall#a9x4g"/>
+    </requirement>
+    <requirement id="r4h7n">
+        <text>When a network cannot carry a feature, the app sends the nearest form and marks it. Nothing is dropped
+            without a word.</text>
+        <link type="requires" ref="story/Converse#a7p4n"/>
+        <link type="requires" ref="story/Converse#a5y0c"/>
+    </requirement>
+    <requirement id="r0e5s">
+        <text>Every conversation shows who can read it: end-to-end encrypted, the server, or the carrier. The lock shows
+            only on conversations that are end-to-end encrypted.</text>
+        <link type="requires" ref="story/Converse#a3f6u"/>
+        <link type="requires" ref="story/ConnectNetwork#a1y3b"/>
+    </requirement>
+    <requirement id="r7a4j">
+        <text>Every conversation of every connected network is in one list, and every person is on one card.</text>
+        <link type="requires" ref="story/Converse#a3f6u"/>
+        <link type="requires" ref="story/Converse#a6e0r"/>
+        <link type="requires" ref="story/KeepContacts#a2b7u"/>
+    </requirement>
+    <requirement id="r3w8q">
+        <text>Every call and message from a known number or handle shows the person's name and photo.</text>
+        <link type="requires" ref="story/KeepContacts#a3s4k"/>
+    </requirement>
+    <requirement id="r9b6d">
+        <text>The same apps serve business and personal use: several numbers, a caller ID per call, and the conversations
+            and voicemail of a business number kept apart.</text>
+        <link type="requires" ref="story/SetUpPhone#a3u8h"/>
+        <link type="requires" ref="story/MakeCall#a6u3w"/>
+    </requirement>
+    <requirement id="r1g0f">
+        <text>Official APIs first. A personal bridge against a network's terms is off by default and named as such. One
+            failing network does not stop the others.</text>
+        <link type="requires" ref="story/ConnectNetwork#a4n0e"/>
+        <link type="requires" ref="story/ConnectNetwork#a8d2v"/>
+    </requirement>
+    <requirement id="r4c9y">
+        <text>Every conversation has what Google Messages has: reactions, replies, GIFs, stickers, photos, videos, files,
+            voice notes, scheduled send and search by person, text, date and kind.</text>
+        <link type="requires" ref="story/Converse#a2w9e"/>
+        <link type="requires" ref="story/Converse#a9g3h"/>
+        <link type="requires" ref="story/Converse#a1z8v"/>
+        <link type="requires" ref="story/Converse#a4j2s"/>
+    </requirement>
+    <requirement id="r7s2p">
+        <text>Messages between MR Moqui users use the most secure protocol the apps can carry: forward secrecy, recovery
+            after a key leak also in groups, and protection against an attacker who records traffic for a future quantum
+            computer.</text>
+        <link type="requires" ref="story/Converse#a3f6u"/>
+    </requirement>
+    <requirement id="r2n5h">
+        <text>An end-to-end encrypted call is never lowered without the Owner's prior choice, and both sides see it at
+            once when it is.</text>
+        <link type="requires" ref="story/MakeCall#a9x4g"/>
+    </requirement>
+    <idea id="i2x9f">
+        <text>iOS apps with CallKit and PushKit.</text>
+    </idea>
+</requirements>

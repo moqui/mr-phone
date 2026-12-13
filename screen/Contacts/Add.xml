@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<screen default-menu-title="Add or import" default-menu-index="2">
+    <transition name="create">
+        <actions><script><![CDATA[
+            ec.service.sync().name('mantle.party.ContactBookServices.create#PersonalContact')
+                .parameters({firstName, lastName, contactNumber, emailAddress, comments}).call()
+        ]]></script></actions>
+        <default-response url="../People"/>
+        <error-response url="."/>
+    </transition>
+    <transition name="importFile">
+        <actions><script><![CDATA[
+            const result = ec.service.sync().name('mantle.party.ContactImportServices.import#Contacts')
+                .parameters({contactFile, asPersonal: true, duplicatePolicy: 'skip'}).call()
+            if (result && !ec.message.hasError()) ec.message.addMessage(
+                'Added ' + result.createdCount + '. Skipped ' + result.skippedCount + '. Failed ' + result.failedCount + '.')
+        ]]></script></actions>
+        <default-response url="../People"/>
+        <error-response url="."/>
+    </transition>
+    <widgets>
+        <link url="../People" text="Contacts" icon="sym_o_arrow_back"/>
+        <form-single name="NewContact" transition="create" focus-field="firstName">
+            <field name="firstName"><default-field title="First name"><text-line/></default-field></field>
+            <field name="lastName"><default-field title="Last name"><text-line/></default-field></field>
+            <field name="contactNumber"><default-field title="Phone"><text-line/></default-field></field>
+            <field name="emailAddress"><default-field title="Email"><text-line/></default-field></field>
+            <field name="comments"><default-field title="Notes"><text-area rows="2"/></default-field></field>
+            <field name="save"><default-field title=""><submit text="Save contact" type="primary"/></default-field></field>
+        </form-single>
+        <label text="Import a vCard or CSV file. Skip duplicates." type="p" style="q-pa-sm"/>
+        <form-single name="ImportContacts" transition="importFile">
+            <field name="contactFile"><default-field title="Contacts file"><file size="32"/></default-field></field>
+            <field name="upload"><default-field title=""><submit text="Import"/></default-field></field>
+        </form-single>
+    </widgets>
+</screen>

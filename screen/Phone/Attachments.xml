@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<screen default-menu-title="Attachments" default-menu-include="false">
+    <!-- Read only. The composer sends the selected file through the room's normal upload and encryption path. -->
+    <transition name="choices" method="get" read-only="true">
+        <actions><script><![CDATA[
+            const term = String(searchText || '').trim().toLowerCase().slice(0, 100)
+            if (kind === 'gif') {
+                const tags = {love: 'heart crush adore', laugh: 'lol happy funny', party: 'celebrate birthday congrats',
+                    yes: 'nod ok agree', wow: 'surprise shock', sad: 'cry tear sorry', wink: 'joke',
+                    hello: 'hi smile welcome', angry: 'mad frustrated', sleep: 'tired night', no: 'disagree nope', cool: 'sunglasses nice'}
+                const choices = Object.entries(tags).filter(([name, words]) => (name + ' ' + words).includes(term))
+                    .map(([name]) => ({name, url: '/mr-phone/gifs/' + name + '.gif'}))
+                ec.web.sendJsonResponse({choices})
+                return
+            }
+            if (kind !== 'contact') { ec.web.sendError(400, 'Unknown attachment type'); return }
+            const books = ec.service.sync().name('mantle.party.ContactBookServices.get#UserContactBooks').call()
+            const book = Array.from(books?.contactBookList || []).find(row => row.isOwner && row.isDefault)
+            const result = book && ec.service.sync().name('mantle.party.ContactBookServices.find#ContactBookParties')
+                .parameters({contactBookId: book.contactBookId, text: term, pageSize: 30}).call()
+            if (ec.message.hasError()) { ec.web.sendError(500, 'Could not load contacts.'); return }
+            // Only fields shown in the picker. Never share internal ids, private notes, photos or other book data.
+            const choices = Array.from(result?.contactList || []).filter(row => row.isPersonal && (row.phone || row.emailAddress))
+                .map(row => ({name: row.name, phone: row.phone, email: row.emailAddress}))
+            ec.web.sendJsonResponse({choices})
+        ]]></script></actions>
+        <default-response type="none"/>
+    </transition>
+    <widgets><link url="../Conversations" text="Conversations"/></widgets>
+</screen>

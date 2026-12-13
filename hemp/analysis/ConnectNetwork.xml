@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/ConnectNetwork" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Read on mr-moqui origin/master, 2026-12-12 (plans/initial-design.md §5.3).</description>
+    <overlap id="n5k3a" extent="partial">
+        <text>ChatBridge rows with their type, status and last error; Settings › Chat Apps lists the user's own bridges.
+            New: the list of networks one can connect, each with its path, limits and who can read it.</text>
+        <link type="analysed" ref="story/ConnectNetwork#a1y3b"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Settings/ChatApps.xml"/>
+    </overlap>
+    <overlap id="n2e9w" extent="partial">
+        <text>Built adapters: SMS and MMS (Telnyx, Twilio, Sinch), the SIM, business RCS, XMPP and JMP, iMessage,
+            GroupMe, mesh. Not built: Signal, Telegram (the type CbtTelegram exists), WhatsApp, Instagram, Messenger,
+            personal RCS, the notification bridge.</text>
+        <link type="analysed" ref="story/ConnectNetwork#a6g9w"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/System/ChatBridges.xml"/>
+    </overlap>
+    <gap id="n8v1h">
+        <text>The acceptance of a network's terms and of the server's plaintext copy before an experimental personal
+            bridge turns on.</text>
+        <link type="analysed" ref="story/ConnectNetwork#a4n0e"/>
+    </gap>
+    <gap id="n0p6c">
+        <text>The 10DLC registration notice in the number's setup (the registration itself is the operator's step with
+            the provider).</text>
+        <link type="analysed" ref="story/ConnectNetwork#a5m7c"/>
+    </gap>
+    <overlap id="n6s4t" extent="full">
+        <text>A bridge that goes down marks its rooms not connected and keeps the local timeline; System › Chat Bridges
+            shows health.</text>
+        <link type="analysed" ref="story/ConnectNetwork#a8d2v"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/System/ChatBridges.xml"/>
+    </overlap>
+    <overlap id="n3y7m" extent="full">
+        <text>Removing a bridge keeps the rooms and their history.</text>
+        <link type="analysed" ref="story/ConnectNetwork#a0k7q"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/System/ChatBridges.xml"/>
+    </overlap>
+</analysis>

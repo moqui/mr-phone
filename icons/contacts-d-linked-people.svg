@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- MR Contacts option D: one person linked to their networks -->
+  <rect width="108" height="108" rx="24" fill="#24605F"/>
+  <g stroke="#F4E9D8" stroke-width="3" stroke-linecap="round">
+    <line x1="54" y1="54" x2="28" y2="30"/><line x1="54" y1="54" x2="82" y2="32"/>
+    <line x1="54" y1="54" x2="26" y2="78"/><line x1="54" y1="54" x2="84" y2="78"/>
+  </g>
+  <g fill="#E6B655"><circle cx="28" cy="30" r="7"/><circle cx="82" cy="32" r="7"/><circle cx="26" cy="78" r="7"/><circle cx="84" cy="78" r="7"/></g>
+  <circle cx="54" cy="54" r="17" fill="#F4E9D8"/>
+  <circle cx="54" cy="49" r="6" fill="#24605F"/>
+  <path d="M43 64c1-6 5-8 11-8s10 2 11 8z" fill="#24605F"/>
+</svg>

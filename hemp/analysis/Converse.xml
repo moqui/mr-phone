@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/Converse" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Read on mr-moqui origin/master, 2026-12-12 (plans/initial-design.md §4, §5.2, §5.4); P3 (2026-12-13) adds
+        what it found in the code and what it built: outline/Conversations, outline/Person, outline/Search and
+        process/WhoCanRead; the P3 review's fixes (2026-12-12) added Delete, the message search, the person view's
+        decryption on the device, the paged folders, every bridge and reader in the line, and dictation on the device only
+        in an encrypted room.</description>
+    <overlap id="n2v8k" extent="partial">
+        <text>BasicComms Chat lists rooms of every bridge with the bridge's label, and encrypted rooms carry their mode.
+            New: one list screen in MR Phone with the network badge and the "who can read it" line per room. P3 found
+            the browser's label (moqui.chat.e2eeLabel) only in Chat.qvue, so the list's line is made on the server for both
+            clients (process/WhoCanRead) and the list is XML (outline/Conversations). Every bridge counts, in, out or both
+            (find#Rooms' bridgeNetworks now carry directionEnumId, meshChannel and meshFollow), and every reader is named
+            (a mesh channel, the carrier, the server); the lock comes only from ChatRoom.encrypted. The folders page after
+            every filter (find#Rooms archived, pageIndex and roomCount). A room whose texts go only to its text members
+            (ChatRoomBridge.memberChatActorId) is not counted as a phone room: find#Rooms leaves those out of its
+            bridges.</text>
+        <link type="analysed" ref="story/Converse#a3f6u"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Chat.xml"/>
+    </overlap>
+    <overlap id="n6c1r" extent="full">
+        <text>Pin, archive, mute, block and the spam folder are per member fields and services, and Mark all read is
+            ChatServices mark#AllRead (Chat's markAllRead): not a gap, as the plan said. MR Phone's list offers them as row
+            actions (outline/Conversations). Report spam and Not spam apply to phone rooms only (SmsSpamServices); Block
+            to a one-to-one or phone room (ChatBlockServices block#Room). Delete is for the user alone, as BasicComms'
+            Leave: ChatServices remove#Member (a one-to-one room is hidden until its next message).</text>
+        <link type="analysed" ref="story/Converse#a8k1d"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Chat.xml"/>
+    </overlap>
+    <overlap id="n0t5w" extent="partial">
+        <text>ChatPerson and ChatPersonAddress join one person's addresses on several networks, and the composer's
+            network sheet moves a draft between them (phase 22). New: one thread that merges the person's rooms by time,
+            with the network picker beside Send (outline/Person). The server cannot read or write an encrypted room: the
+            person view sends only that room's ciphertext, which the browser decrypts on the device (m-chat-sealed-text,
+            moqui.chat.openEvents); the terminal says to open it, and it is opened to write there; the picker has the
+            other rooms only.</text>
+        <link type="analysed" ref="story/Converse#a6e0r"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Chat.xml"/>
+    </overlap>
+    <overlap id="n4p9e" extent="partial">
+        <text>Text, stickers, photos, files, voice notes and location are built in the chat composer. GIF search is not.</text>
+        <link type="analysed" ref="story/Converse#a2w9e"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Chat.xml"/>
+    </overlap>
+    <gap id="n8f3m">
+        <text>The feature fallback rule: a reaction, reply or edit sent as text on SMS and MMS, and a text reaction that
+            comes in read back as a reaction. The adapters declare capabilities today but refuse an unsupported operation.</text>
+        <link type="analysed" ref="story/Converse#a7p4n"/>
+    </gap>
+    <overlap id="n1k6y" extent="full">
+        <text>Delivery state per destination: saved, pending, accepted, failed, uncertain.</text>
+        <link type="analysed" ref="story/Converse#a5y0c"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/System/ChatBridges.xml"/>
+    </overlap>
+    <overlap id="n7r2b" extent="full">
+        <text>Reactions, replies and edits are built in chat and carried by each adapter that declares them.</text>
+        <link type="analysed" ref="story/Converse#a9g3h"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Chat.xml"/>
+    </overlap>
+    <overlap id="n3s0h" extent="partial">
+        <text>Server search with the file and media tabs works on plain rooms. MR Phone's Search (outline/Search) searches
+            every plain conversation at once by words, person, kind (photos, videos, voice notes, files, links) and date,
+            thread replies included (ChatServices search#ChatEvents, which now takes chatRoomIdList, senderUserId,
+            fromDate, thruDate and kind). Search on the device inside encrypted rooms is in the framework: the room's
+            search pane reads the room's main timeline from the newest, decrypts each page in the browser and matches the
+            words and the filters (sender, day, kind) in memory, with each thread's replies, keeping nothing
+            (moqui.chat.searchSealed). Not built: one search across several encrypted rooms at once. A voice note's
+            Transcribe is off in an encrypted room, and the server refuses it there too (transcribe#VoiceNote reasonCode
+            encryptedRoom), the sender's own words included; the texts earlier builds kept are deleted once
+            (clean#EncryptedRoomTranscripts). Dictation in an encrypted room runs only on the device.</text>
+        <link type="analysed" ref="story/Converse#a1z8v"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Chat.xml"/>
+    </overlap>
+    <overlap id="n5j7d" extent="full">
+        <text>Scheduled send and reminders (Comms-Messaging phase 15, Comms-Messaging2 MG2).</text>
+        <link type="analysed" ref="story/Converse#a4j2s"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Chat.xml"/>
+    </overlap>
+    <overlap id="n9u4a" extent="full">
+        <text>Codes from texts: Copy code in the notification, deleted after 24 hours (Comms-Messaging phase 21).</text>
+        <link type="analysed" ref="story/Converse#a0n6t"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Chat.xml"/>
+    </overlap>
+</analysis>

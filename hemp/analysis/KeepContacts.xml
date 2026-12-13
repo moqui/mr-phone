@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/KeepContacts" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Read on mr-moqui and mr-mantle origin/master, 2026-12-12 (plans/initial-design.md §5.6). No contact
+        screen exists in the framework; Mantle owns the contact data.</description>
+    <gap id="n3x7f">
+        <text>A one-time import of the phone's other contacts with duplicates merged.</text>
+        <link type="analysed" ref="story/KeepContacts#a4h9c"/>
+    </gap>
+    <overlap id="n8c2w" extent="partial">
+        <text>Mantle Party, Person and ContactMech hold a person's numbers, emails and addresses; ChatPersonAddress holds
+            network handles. New: the MR Contacts card that edits both.</text>
+        <link type="analysed" ref="story/KeepContacts#a6z2n"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Chat.xml"/>
+    </overlap>
+    <gap id="n1q5j">
+        <text>Favorites and groups, and their CardDAV categories (the Remaining-Work CardDAV gaps).</text>
+        <link type="analysed" ref="story/KeepContacts#a0w5m"/>
+    </gap>
+    <gap id="n6t9b">
+        <text>Merging two cards of one person.</text>
+        <link type="analysed" ref="story/KeepContacts#a8t3e"/>
+    </gap>
+    <gap id="n2m4s">
+        <text>The contact list, search and card with recent calls and messages.</text>
+        <link type="analysed" ref="story/KeepContacts#a2b7u"/>
+    </gap>
+    <gap id="n9h0d">
+        <text>Call and Text from the card that open MR Phone.</text>
+        <link type="analysed" ref="story/KeepContacts#a5r1x"/>
+    </gap>
+    <overlap id="n4w8k" extent="partial">
+        <text>The vCard reader and writer exist (moqui-lib pim/vcard.rs). New: send and receive a vCard in a conversation.</text>
+        <link type="analysed" ref="story/KeepContacts#a9c6p"/>
+    </overlap>
+    <overlap id="n7b1v" extent="partial">
+        <text>The call-context shell provider names a phone caller for the ring bar and the call. New: MR Phone's
+            provider from Mantle, and the same lookup for texts on every network.</text>
+        <link type="analysed" ref="story/KeepContacts#a3s4k"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Calls/Call.xml"/>
+    </overlap>
+    <overlap id="n0r6y" extent="partial">
+        <text>The Android contacts account syncs over CardDAV (Comms-Messaging2 MG7), emulator only. Favorites and groups
+            do not sync (no categories, no sync-collection).</text>
+        <link type="analysed" ref="story/KeepContacts#a7f8d"/>
+    </overlap>
+</analysis>

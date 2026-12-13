@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-story title="MR Phone and MR Contacts" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>The summary story. Each high-level activity names the detailed story that tells it.</description>
+    <activity id="a7q2m" actors="Owner PhoneAdministrator" detail="story/SetUpPhone"><action>record the setup of the two apps, the numbers and the provider</action></activity>
+    <activity id="a3xk9" actors="Owner Correspondent" detail="story/Converse"><action>record and review messages on any network</action></activity>
+    <activity id="a8vd1" actors="Owner Correspondent" detail="story/MakeCall"><action>record a call that holds</action></activity>
+    <activity id="a5nw4" actors="Owner" detail="story/KeepContacts"><action>records the people they know</action></activity>
+    <activity id="a2hj6" actors="Owner PhoneAdministrator" detail="story/ConnectNetwork"><action>record the link of an outside network</action></activity>
+</process-story>

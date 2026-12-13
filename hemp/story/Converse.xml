@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-story title="Converse" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Messages like Google Messages, on every network (plans/initial-design.md §5.2, §5.4).</description>
+    <activity id="a3f6u" actors="Owner"><action>reviews every conversation of every network in one list, with each one's network and who can read it</action></activity>
+    <activity id="a8k1d" actors="Owner"><action>records a pin, an archive, a mute, a block or a spam report on a conversation</action></activity>
+    <activity id="a6e0r" actors="Owner"><action>reviews one person's thread across all the networks they use</action></activity>
+    <activity id="a2w9e" actors="Owner"><action>records a message with text, a GIF, a sticker, a photo, a file or a voice note, on the network they choose</action></activity>
+    <alternate after="a2w9e">
+        <activity id="a7p4n" actors="Owner"><condition>If the network cannot carry a feature</condition><action>reviews the nearest form that was sent, and the mark that says so</action></activity>
+    </alternate>
+    <activity id="a5y0c" actors="Owner"><action>reviews the delivery state of each sent message</action></activity>
+    <activity id="a9g3h" actors="Correspondent Owner"><action>record a reaction, a reply or an edit on a message</action></activity>
+    <activity id="a1z8v" actors="Owner"><action>reviews the results of a search by person, text, date or kind (photos, links, files, voice notes), also in encrypted conversations</action></activity>
+    <activity id="a4j2s" actors="Owner"><action>records a message to send later</action></activity>
+    <activity id="a0n6t" actors="Owner"><action>reviews a one-time code from a text and copies it</action></activity>
+</process-story>

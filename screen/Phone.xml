@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<!-- MR Phone (plans/initial-design.md §1, §5.2), at /apps/phone: the conversation list of every network (Conversations, its
+    home), one person's thread across their networks (Person), the search of messages across conversations (Search), and
+    the conversation itself, BasicComms' Chat mounted here by
+    location (Chat, opened with single=true: the room alone, in bubbles, with the composer, reactions, replies, edits, voice
+    notes, stickers, files, Send later, disappearing messages, codes and the search on the device of an encrypted room), with
+    its terminal twin (ChatTui) and the chat settings it links to (Settings: notifications, My devices for the keys).
+    Authorized for MR_PHONE_USERS and ADMIN by MR_PHONE (data/PhoneSetupData.xml); every service checks the user's own rooms. -->
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-xml-screen.xsd"
+        default-menu-title="Phone" menu-image="sym_o_call" menu-image-type="icon">
+
+    <always-actions>
+        <set field="appRoot" value="phone"/>
+    </always-actions>
+
+    <subscreens default-item="Conversations" always-use-full-path="true">
+        <!-- the conversation and its twins: BasicComms' own screens, mounted here so their transitions and links stay in
+            this app (Chat.qvue finds its base by the Chat name in the path) -->
+        <subscreens-item name="Calls" menu-title="Calls" menu-index="3"
+                location="component://basic-comms/screen/BasicComms/Calls.xml"/>
+        <subscreens-item name="Chat" menu-title="Conversation" menu-include="false"
+                location="component://basic-comms/screen/BasicComms/Chat.xml"/>
+        <subscreens-item name="ChatTui" menu-include="false" location="component://basic-comms/screen/BasicComms/ChatTui.xml"/>
+        <subscreens-item name="Settings" menu-title="Settings" menu-index="9" location="component://basic-comms/screen/BasicComms/Settings.xml"/>
+    </subscreens>
+
+    <widgets><subscreens-panel id="mr-phone-panel" type="popup"/></widgets>
+</screen>

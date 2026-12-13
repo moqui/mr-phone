@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<screen standalone="true" require-authentication="true" default-menu-include="false" track-artifact-hit="false">
+    <transition name="rows" method="get" read-only="true">
+        <actions><script><![CDATA[
+            const index = Math.min(10000, Math.max(0, Math.floor(Number(pageIndex) || 0)))
+            const query = String(searchText || '').trim().slice(0, 160)
+            const page = {pageIndex: index, pageSize: 40}
+            let result
+            if (view === 'contacts') {
+                const books = ec.service.sync().name('mantle.party.ContactBookServices.get#UserContactBooks').call()
+                const primary = Array.from(books?.contactBookList || []).find(book => book.isOwner && book.isDefault)
+                const out = primary && ec.service.sync().name('mantle.party.ContactBookServices.find#ContactBookParties')
+                    .parameters({...page, contactBookId: primary.contactBookId, text: query, favoritesOnly: folder === 'favorites',
+                        orderByField: '-isFavorite NULLS LAST,^firstName,^lastName,^organizationName'}).call()
+                result = {rows: Array.from(out?.contactList || []).map(c => ({name: c.name, partyId: c.isPersonal ? c.partyId : null,
+                    phone: c.phone, email: c.emailAddress, favorite: c.isFavorite})), last: out?.contactListPageMaxIndex || 0}
+            } else {
+                const chosen = ['unread', 'archived', 'spam'].includes(folder) ? folder : 'all'
+                const out = ec.service.sync().name('mr.phone.ConversationServices.find#Conversations')
+                    .parameters({...page, folder: chosen, searchText: query}).requireNewTransaction(true).disableAuthz().call()
+                result = {rows: Array.from(out?.conversationList || []).map(c => ({name: c.name, room: c.chatRoomId,
+                    preview: c.lastText, time: c.lastWhen, unread: c.unreadCount, network: c.networkName,
+                    readers: c.readersText, locked: c.locked, pinned: c.isPinned})), last: out?.conversationListPageMaxIndex || 0}
+            }
+            if (ec.message.hasError()) ec.web.sendError(500, 'Could not load the list.')
+            else ec.web.sendJsonResponse(result)
+        ]]></script></actions>
+        <default-response type="none"/>
+    </transition>
+    <widgets><render-mode><text type="html" location="component://mr-phone/screen/Mobile/index.html.fancy" no-boundary-comment="true"/></render-mode></widgets>
+</screen>

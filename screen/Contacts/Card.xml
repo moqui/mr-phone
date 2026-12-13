@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<screen default-menu-title="Contact" default-menu-include="false">
+    <parameter name="partyId" required="true"/>
+    <parameter name="duplicateSearch"/>
+    <transition name="merge" method="post">
+        <actions><script><![CDATA[
+            ec.service.sync().name('mr.phone.ContactServices.merge#PersonalCards')
+                .parameters({partyId, duplicateId, version, duplicateVersion}).call()
+        ]]></script></actions>
+        <default-response url="."><parameter name="partyId"/></default-response>
+    </transition>
+    <transition name="download" method="get" read-only="true">
+        <actions><script><![CDATA[
+            const card = ec.service.sync().name('mr.phone.ContactServices.get#PersonalCard').parameter('partyId', partyId).call()
+            if (!ec.message.hasError() && card?.cardText)
+                ec.web.sendTextResponse(card.cardText, 'text/vcard; charset=utf-8', 'contact.vcf')
+        ]]></script></actions>
+        <default-response type="none"/>
+    </transition>
+    <transition name="save">
+        <actions><script><![CDATA[
+            ec.service.sync().name('mr.phone.ContactServices.change#PersonalCard')
+                .parameters({partyId, operation: 'save', version, cardText}).call()
+        ]]></script></actions>
+        <default-response url="."><parameter name="partyId"/></default-response>
+    </transition>
+    <transition name="group">
+        <actions><script><![CDATA[
+            ec.service.sync().name('mr.phone.ContactServices.change#PersonalCard')
+                .parameters({partyId, operation: 'group', groupName}).call()
+        ]]></script></actions>
+        <default-response url="."><parameter name="partyId"/></default-response>
+    </transition>
+    <actions><script><![CDATA[
+        const card = ec.service.sync().name('mr.phone.ContactServices.get#PersonalCard').parameter('partyId', partyId).call()
+        available = !!card?.cardText && !ec.message.hasError()
+        cardForm = {partyId, version: card?.version, cardText: card?.cardText}
+        candidates = []
+        if (available && String(duplicateSearch || '').trim()) {
+            const result = ec.service.sync().name('mantle.party.ContactBookServices.find#ContactBookParties')
+                .parameters({contactBookId: card.bookId, text: String(duplicateSearch).trim(), pageSize: 20}).call()
+            const tags = ec.service.sync().name('mantle.party.ContactDavServices.get#ContactObjectTags')
+                .parameter('contactBookId', card.bookId).call()
+            const versions = new Map(Array.from(tags?.objectList || []).filter(row => row.isPersonal).map(row => [row.partyId, row.etag]))
+            candidates = Array.from(result?.contactList || []).filter(row => row.partyId !== partyId && versions.has(row.partyId))
+                .map(row => ({duplicateId: row.partyId, duplicateVersion: versions.get(row.partyId), keepVersion: card.version,
+                    keepId: partyId, duplicateName: row.name, channels: [row.phone, row.emailAddress].filter(Boolean).join(' · ')}))
+        }
+        if (available) {
+            const parsed = ec.service.sync().name('mantle.party.ContactImportServices.read#ContactRows')
+                .parameters({fileText: card.cardText, fileName: 'contact.vcf'}).call()?.contactList?.[0]?.contact || {}
+            fullName = [parsed.firstName, parsed.lastName].filter(Boolean).join(' ') || parsed.organizationName || ''
+            details = []
+            for (const phone of parsed.phones || []) {
+                const number = [phone.countryCode, phone.areaCode, phone.contactNumber].filter(Boolean).join(' ')
+                const dial = (phone.countryCode ? '+' : '') + number.replace(/[^0-9+]/g, '')
+                if (dial) details.push({value: number, action: 'Call', target: '/qapps/phone/Calls/Dialer?number=' + encodeURIComponent(dial), sms: 'sms:' + dial})
+            }
+            for (const email of parsed.emails || []) details.push({value: email.emailAddress, action: 'Email',
+                target: 'mailto:' + encodeURIComponent(email.emailAddress), sms: ''})
+            notes = parsed.comments || ''
+            addresses = Array.from(parsed.addresses || []).map(a => [a.address1, a.address2, a.city, a.postalCode].filter(Boolean).join(', ')).join(' · ')
+        }
+    ]]></script></actions>
+    <widgets>
+        <link url="../People" text="Contacts" icon="sym_o_arrow_back"/>
+        <section name="PersonalCard" condition="available"><widgets>
+            <label text="${fullName}" type="h5" style="q-ma-sm"/>
+            <form-list name="Channels" list="details" paginate="false" skip-form="true">
+                <field name="value"><default-field title="Contact"><display/></default-field></field>
+                <field name="action"><default-field title=""><link url="${target}" url-type="plain" text="${action}"/></default-field></field>
+                <field name="message"><conditional-field condition="sms" title=""><link url="${sms}" url-type="plain" text="Text"/></conditional-field>
+                    <default-field title=""><display text=""/></default-field></field>
+            </form-list>
+            <label text="${addresses}" type="p" style="q-ma-sm"/>
+            <label text="${notes}" type="p" style="q-ma-sm"/>
+            <form-single name="AddGroup" transition="group" map="cardForm">
+                <field name="partyId"><default-field><hidden/></default-field></field>
+                <field name="groupName"><default-field title="New or existing group"><text-line/></default-field></field>
+                <field name="add"><default-field title=""><submit text="Add to group"/></default-field></field>
+            </form-single>
+            <link url="download" text="Download vCard" icon="sym_o_download" parameter-map="{partyId}"/>
+            <form-single name="EditCard" transition="save" map="cardForm">
+                <field name="partyId"><default-field><hidden/></default-field></field>
+                <field name="version"><default-field><hidden/></default-field></field>
+                <field name="cardText"><default-field title="Edit or copy vCard"><text-area rows="10"/></default-field></field>
+                <field name="saveCard"><default-field title=""><submit text="Save vCard" type="primary"/></default-field></field>
+            </form-single>
+            <form-single name="FindDuplicates" transition=".">
+                <field name="partyId"><default-field><hidden/></default-field></field>
+                <field name="duplicateSearch"><default-field title="Find a duplicate by name, phone or email"><text-line/></default-field></field>
+                <field name="find"><default-field title=""><submit text="Find duplicates"/></default-field></field>
+            </form-single>
+            <section name="Matches" condition="candidates.length"><widgets>
+                <label text="Keep ${fullName}. Merging moves the other contact’s details and history here and disables the other card." type="p"/>
+                <form-list name="Duplicates" list="candidates" skip-form="true" paginate="false">
+                    <field name="duplicateName"><default-field title="Contact">
+                        <link url="." link-type="anchor" text="${duplicateName}" parameter-map="{partyId:duplicateId}"/>
+                    </default-field></field>
+                    <field name="channels"><default-field title="Phone and email"><display/></default-field></field>
+                    <field name="combine"><default-field title="">
+                        <link url="merge" text="Merge" btn-type="danger" confirmation="Merge ${duplicateName} into ${fullName}? This cannot be undone."
+                            parameter-map="{partyId:keepId, duplicateId, version:keepVersion, duplicateVersion}"/>
+                    </default-field></field>
+                    <columns type="mobile">
+                        <column><field-ref name="duplicateName"/><field-ref name="channels"/></column>
+                        <column><field-ref name="combine"/></column>
+                    </columns>
+                </form-list>
+            </widgets></section>
+            <section name="NoMatches" condition="duplicateSearch &amp;&amp; !candidates.length"><widgets>
+                <label text="No other personal contacts match." type="p"/>
+            </widgets></section>
+        </widgets></section>
+    </widgets>
+</screen>

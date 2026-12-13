@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<!-- The search of messages across every conversation (plans/initial-design.md §5.2, requirement r4c9y): by words, person,
+    kind (photos, videos, voice notes, files, links) and date (mr.phone.ConversationServices find#Messages over
+    org.moqui.chat.ChatServices search#ChatEvents), thread replies included, newest first and paged. Each result opens its
+    conversation at the message. The server has no text of an end-to-end encrypted conversation: it is searched on the
+    device, in the conversation's own search, and the page says so. No qvue: the browser and the terminal render this XML. -->
+<!-- hemp: mr-phone:outline/Search -->
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-xml-screen.xsd"
+        default-menu-title="Search" default-menu-index="2" menu-image="sym_o_manage_search" menu-image-type="icon">
+
+    <parameter name="searchText"/>
+    <parameter name="personKey"/>
+    <parameter name="kind"/>
+    <parameter name="fromDate"/>
+    <parameter name="thruDate"/>
+
+    <actions><script><![CDATA[
+        const L = (text) => ec.l10n.localize(text)
+        // a day picked is the whole day: thruDate is the start of the day after it
+        const dayStart = (day) => day ? ec.l10n.parseTimestamp(day + ' 00:00:00', 'yyyy-MM-dd HH:mm:ss') : null
+        // the calendar day after a yyyy-MM-dd day, counted on the calendar alone (no zone, so no daylight saving hour)
+        const nextDay = (day) => {
+            const [year, month, date] = day.split('-').map(Number)
+            const next = new Date(Date.UTC(year, month - 1, date + 1))
+            const two = (number) => String(number).padStart(2, '0')
+            return next.getUTCFullYear() + '-' + two(next.getUTCMonth() + 1) + '-' + two(next.getUTCDate())
+        }
+        const dayOf = (value) => /^\d{4}-\d{2}-\d{2}/.test(String(value || '')) ? String(value).slice(0, 10) : null
+        const from = dayStart(dayOf(fromDate))
+        const thru = dayOf(thruDate) ? dayStart(nextDay(dayOf(thruDate))) : null
+        searched = !!(String(searchText || '').trim() || personKey || kind || from || thru)
+        const out = ec.service.sync().name('mr.phone.ConversationServices.find#Messages').parameters({searchText: searchText || null,
+            personKey: personKey || null, kind: kind || null, fromDate: from, thruDate: thru, pageIndex: Number(pageIndex) || 0})
+            .requireNewTransaction(true).disableAuthz().call() || {}
+        messageList = Array.from(out.messageList || [])
+        messageListCount = Number(out.messageListCount || 0)
+        messageListPageIndex = Number(out.messageListPageIndex || 0)
+        messageListPageSize = Number(out.messageListPageSize || 20)
+        messageListPageMaxIndex = Number(out.messageListPageMaxIndex || 0)
+        messageListPageRangeLow = Number(out.messageListPageRangeLow || 0)
+        messageListPageRangeHigh = Number(out.messageListPageRangeHigh || 0)
+        encryptedNote = Number(out.encryptedRoomCount || 0) > 0
+            ? ec.resource.expand('${count} of this person\'s conversations are end-to-end encrypted: open one and search it there, on your device.', '',
+                {count: out.encryptedRoomCount}) : ''
+        // the people to search by: the user's own (org.moqui.chat.ChatPeopleServices find#ChatPeople)
+        ec.message.pushErrors()
+        let people = []
+        try {
+            people = Array.from(ec.service.sync().name('org.moqui.chat.ChatPeopleServices.find#ChatPeople').call()?.personList || [])
+            if (ec.message.hasError()) { ec.logger.warn('The people to search by were not read: ' + ec.message.errorsString); people = [] }
+        } catch (err) {
+            ec.logger.warn('The people to search by were not read: ' + (err && err.message ? err.message : err))
+            people = []
+        } finally {
+            ec.message.clearErrors()
+            ec.message.popErrors()
+        }
+        personOptions = people.map((one) => ({key: one.personKey, text: one.name || one.personKey}))
+        kindOptions = [{key: 'photos', text: L('Photos')}, {key: 'videos', text: L('Videos')}, {key: 'voice', text: L('Voice notes')},
+            {key: 'files', text: L('Files')}, {key: 'links', text: L('Links')}]
+    ]]></script></actions>
+
+    <widgets>
+        <container style="row items-center q-mx-sm q-mb-xs">
+            <label text="Search messages" type="h5" style="q-my-none"/>
+            <container style="col"/>
+            <link url="../Conversations" text="All conversations" icon="sym_o_arrow_back"/>
+        </container>
+        <!-- hemp: mr-phone:outline/Search#e3p8w -->
+        <form-single name="FindMessages" transition="." focus-field="searchText">
+            <field name="searchText"><default-field title="Words"><text-line size="30"/></default-field></field>
+            <field name="personKey"><default-field title="Person">
+                <drop-down allow-empty="true"><list-options list="personOptions" key="${key}" text="${text}"/></drop-down>
+            </default-field></field>
+            <field name="kind"><default-field title="Kind">
+                <drop-down allow-empty="true"><list-options list="kindOptions" key="${key}" text="${text}"/></drop-down>
+            </default-field></field>
+            <field name="fromDate"><default-field title="From"><date-time type="date"/></default-field></field>
+            <field name="thruDate"><default-field title="Through"><date-time type="date"/></default-field></field>
+            <field name="find"><default-field title=""><submit text="Search" icon="sym_o_search"/></default-field></field>
+            <field-layout>
+                <field-row-big><field-ref name="searchText"/><field-ref name="find"/></field-row-big>
+                <field-row><field-ref name="personKey"/><field-ref name="kind"/></field-row>
+                <field-row><field-ref name="fromDate"/><field-ref name="thruDate"/></field-row>
+            </field-layout>
+        </form-single>
+        <label text="End-to-end encrypted conversations are not searched here: the server cannot read them. Open one and use its search, which runs on your device."
+                type="p" style="m-muted q-ma-sm"/>
+        <section name="EncryptedNote" condition="encryptedNote"><widgets>
+            <label text="${encryptedNote}" type="p" style="q-ma-sm"/>
+        </widgets></section>
+        <section name="NoMessages" condition="searched &amp;&amp; !messageList.length"><widgets>
+            <label text="No messages found." type="p" style="m-muted q-ma-sm"/>
+        </widgets></section>
+
+        <!-- hemp: mr-phone:outline/Search#e6r1k -->
+        <form-list name="MessageResults" list="messageList" paginate="true" skip-form="true">
+            <field name="conversation"><default-field title="Conversation">
+                <link url="../Chat" link-type="anchor" text="${conversation}"
+                        parameter-map="{chatRoomId:chatRoomId, eventSeq:eventSeq, thread:threadRootEventSeq || '', single:'true', inbox:'true'}"/>
+            </default-field></field>
+            <field name="networkName"><default-field title="Network"><display/></default-field></field>
+            <field name="senderName"><default-field title="From"><display/></default-field></field>
+            <field name="snippet"><default-field title="Message"><display style="m-wrap"/></default-field></field>
+            <field name="whenText"><default-field title="When"><display/></default-field></field>
+            <field name="inThread"><default-field title="Thread"><display text="${inThread ? 'A reply in a thread' : ''}"/></default-field></field>
+            <columns type="mobile">
+                <column><field-ref name="conversation"/><field-ref name="snippet"/></column>
+                <column><field-ref name="whenText"/><field-ref name="senderName"/></column>
+            </columns>
+        </form-list>
+    </widgets>
+</screen>

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<services xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-service-definition.xsd">
+    <!-- Never take the book, owner, DAV object name or import location from the request. -->
+    <service verb="get" noun="PersonalCard" allow-remote="false">
+        <in-parameters><parameter name="partyId" required="true"/></in-parameters>
+        <out-parameters>
+            <parameter name="bookId"/><parameter name="objectName"/><parameter name="version"/>
+            <parameter name="cardText" allow-html="any"/>
+        </out-parameters>
+        <actions><script><![CDATA[
+            bookId = ec.service.sync().name('mantle.party.ContactBookServices.ensure#UserDefaultContactBook').call()?.contactBookId
+            if (!bookId) return
+            const tags = ec.service.sync().name('mantle.party.ContactDavServices.get#ContactObjectTags')
+                .parameter('contactBookId', bookId).call()
+            const item = Array.from(tags?.objectList || []).find(row => row.partyId === partyId && row.isPersonal)
+            if (!item) { ec.message.addError('Contact unavailable.'); return }
+            objectName = item.name
+            const cards = ec.service.sync().name('mantle.party.ContactDavServices.get#DavObjects')
+                .parameters({collectionId: bookId, objectNameList: [item.name], withData: true}).call()
+            const card = cards?.objectList?.[0]
+            if (!card?.data) { ec.message.addError('Contact unavailable.'); return }
+            version = card.etag
+            cardText = card.data
+        ]]></script></actions>
+    </service>
+    <service verb="change" noun="PersonalCard" allow-remote="false">
+        <in-parameters>
+            <parameter name="partyId" required="true"/><parameter name="operation" required="true"/>
+            <parameter name="groupName"/><parameter name="version"/><parameter name="cardText" allow-html="any"/>
+        </in-parameters>
+        <actions><script><![CDATA[
+            const card = ec.service.sync().name('mr.phone.ContactServices.get#PersonalCard').parameter('partyId', partyId).call()
+            if (ec.message.hasError() || !card?.bookId) return
+            const contactBookId = card.bookId
+            const book = (name, params) => ec.service.sync().name('mantle.party.ContactBookServices.' + name).parameters(params).call()
+            if (operation === 'star' || operation === 'unstar') {
+                book('set#ContactFavorite', {contactBookId, partyId, isFavorite: operation === 'star' ? 'Y' : 'N'})
+            } else if (operation === 'group') {
+                const group = book('create#ContactBookGroup', {contactBookId, groupName: String(groupName || '').trim()})
+                if (group?.contactBookGroupId) book('add#ContactBookGroupParties', {partyId, contactBookGroupId: group.contactBookGroupId})
+            } else if (operation === 'save') {
+                if (!version || version !== card.version) { ec.message.addError('Contact changed. Reopen it before saving.'); return }
+                const result = ec.service.sync().name('mantle.party.ContactDavServices.put#DavObject')
+                    .parameters({collectionId: contactBookId, objectName: card.objectName, ifMatch: version, data: cardText}).call()
+                if (result?.status >= 400) ec.message.addError('Could not save this card. Reopen it and check the vCard.')
+            } else ec.message.addError('Unknown contact action.')
+        ]]></script></actions>
+    </service>
+    <service verb="merge" noun="PersonalCards" allow-remote="false">
+        <in-parameters>
+            <parameter name="partyId" required="true"/><parameter name="duplicateId" required="true"/>
+            <parameter name="version" required="true"/><parameter name="duplicateVersion" required="true"/>
+        </in-parameters>
+        <actions><script><![CDATA[
+            if (partyId === duplicateId) { ec.message.addError('Choose two different contacts.'); return }
+            const read = id => ec.service.sync().name('mr.phone.ContactServices.get#PersonalCard').parameter('partyId', id).call()
+            const keep = read(partyId)
+            if (!keep?.bookId || ec.message.hasError()) return
+            const other = read(duplicateId)
+            if (!other?.bookId || ec.message.hasError()) return
+            if (keep.bookId !== other.bookId || keep.version !== version || other.version !== duplicateVersion) {
+                ec.message.addError('A contact changed. Check both cards before merging.')
+                return
+            }
+            ec.service.sync().name('mantle.party.DuplicateServices.merge#Parties')
+                .parameters({toPartyId: partyId, fromPartyId: duplicateId}).call()
+        ]]></script></actions>
+    </service>
+</services>
