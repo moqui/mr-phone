@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="referrer" content="no-referrer">
+    <title>MR Phone</title>
+    <link rel="icon" href="/mr-phone/phone.svg">
+    <link rel="stylesheet" href="/mr-phone/mobile.css">
+    <script src="/mr-phone/mobile.js" defer></script>
+</head>
+<body>
+<main>
+    <header>
+        <div class="bar">
+            <a id="manage" href="/qapps/phone/Conversations" aria-label="Manage conversations">
+                <img id="identity" src="/mr-phone/phone.svg" width="32" height="32" alt="">
+            </a>
+            <h1>Chats</h1>
+            <button type="button" id="otherApp" hidden aria-label="Write in another app">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                    <circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/>
+                    <path d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"/>
+                </svg>
+            </button>
+            <button id="filter" type="button" aria-controls="folders" aria-label="Filter conversations" aria-expanded="false">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                    <path d="M3 6h18M6 12h12M10 18h4"/>
+                </svg>
+            </button>
+        </div>
+        <form role="search">
+            <input type="search" aria-label="Search" placeholder="Search conversations" maxlength="160">
+            <button type="submit" aria-label="Search">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/>
+                </svg>
+            </button>
+        </form>
+        <nav id="folders" aria-label="Filters" hidden></nav>
+        <a id="deepSearch" href="/qapps/phone/Search" hidden>Search messages, photos and files</a>
+    </header>
+    <p role="status">Loading…</p>
+    <ol aria-label="Results"></ol>
+    <button id="next" hidden>Show more</button>
+    <a id="archive" href="#archived" hidden>Archived chats ›</a>
+    <a id="compose" href="/qapps/phone/Chat">Start chat</a>
+    <dialog id="handoff" aria-labelledby="handoffTitle">
+        <h2 id="handoffTitle">Write in another app</h2>
+        <p>Choose an app and recipient on your device. The other app handles delivery and privacy.</p>
+        <textarea rows="4" maxlength="4096" placeholder="Message" aria-label="Message" autocomplete="off"></textarea>
+        <p id="shareError" role="alert"></p>
+        <div><button type="button" id="dismiss">Cancel</button>
+            <button type="button" id="chooseApp" disabled>Choose app</button></div>
+    </dialog>
+    <footer>
+        <a href="/phone">Chats</a>
+        <a href="/qapps/phone/Calls">Calls</a>
+        <a href="/contacts">Contacts</a>
+    </footer>
+</main>
+</body>
+</html>

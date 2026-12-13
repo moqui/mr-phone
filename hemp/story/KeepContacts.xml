@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-story title="Keep contacts" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>MR Contacts (plans/initial-design.md §5.6).</description>
+    <activity id="a4h9c" actors="Owner"><action>records a one-time import of the phone's other contacts, with duplicates merged</action></activity>
+    <activity id="a6z2n" actors="Owner"><action>records a person with their numbers, emails, addresses and network handles</action></activity>
+    <activity id="a0w5m" actors="Owner"><action>records favorites and groups</action></activity>
+    <activity id="a8t3e" actors="Owner"><action>records the merge of two cards of one person</action></activity>
+    <activity id="a2b7u" actors="Owner"><action>reviews the list, the search and a person's card with recent calls and messages</action></activity>
+    <activity id="a5r1x" actors="Owner"><action>records a call or a message from the card, which opens MR Phone</action></activity>
+    <activity id="a9c6p" actors="Owner Correspondent"><action>record a contact sent or received as a vCard</action></activity>
+    <activity id="a3s4k" actors="Owner"><action>reviews the person's name and photo on each call and message</action></activity>
+    <activity id="a7f8d" actors="Owner"><action>reviews the same contacts, favorites and groups in the phone's own contacts</action></activity>
+</process-story>

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="velvet" cx=".48" cy=".4" r=".66">
+      <stop stop-color="#346169"/><stop offset=".65" stop-color="#102a34"/><stop offset="1" stop-color="#080e1c"/>
+    </radialGradient>
+    <linearGradient id="brass" x2=".24" y2="1">
+      <stop stop-color="#a65e29"/><stop offset=".16" stop-color="#ffda86"/><stop offset=".27" stop-color="#fff3c7"/>
+      <stop offset=".58" stop-color="#be7430"/><stop offset=".78" stop-color="#ffe599"/><stop offset="1" stop-color="#955224"/>
+    </linearGradient>
+    <linearGradient id="leather" x2=".32" y2="1">
+      <stop stop-color="#57dfbe"/><stop offset=".16" stop-color="#129889"/><stop offset=".52" stop-color="#006459"/>
+      <stop offset=".87" stop-color="#043936"/><stop offset="1" stop-color="#011f26"/>
+    </linearGradient>
+    <linearGradient id="ring" x2="0" y2="1">
+      <stop stop-color="#a46325"/><stop offset=".35" stop-color="#fff5be"/><stop offset=".66" stop-color="#e2a04f"/><stop offset="1" stop-color="#794221"/>
+    </linearGradient>
+    <g id="clasp"><circle cx="141" r="18" fill="#052628" stroke="url(#brass)" stroke-width="4"/>
+      <rect x="64" y="-11" width="84" height="24" rx="12" fill="url(#ring)" stroke="#432417" stroke-width="2"/>
+    </g>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#velvet)"/>
+  <g transform="rotate(-9 256 256)">
+    <rect x="99" y="92" width="304" height="350" rx="39" fill="#020b16"/>
+    <rect x="99" y="85" width="304" height="347" rx="38" fill="url(#leather)" stroke="#00151c" stroke-width="6"/>
+    <rect x="106" y="88" width="286" height="330" rx="33" fill="#ffecbf" stroke="#af7233" stroke-width="4"/>
+    <path d="M130 408H358Q382 408 385 387M130 397H357Q377 397 381 378" fill="none" stroke="#c9955c" stroke-width="3"/>
+    <rect x="345" y="123" width="76" height="68" rx="16" fill="#f24b40" stroke="#6d1922" stroke-width="4"/>
+    <rect x="345" y="198" width="76" height="68" rx="16" fill="#ffb842" stroke="#894327" stroke-width="4"/>
+    <rect x="345" y="273" width="76" height="68" rx="16" fill="#48c9e3" stroke="#095567" stroke-width="4"/>
+    <path d="M380 131H404Q413 131 413 142M380 206H404Q413 206 413 217M380 281H404Q413 281 413 292" fill="none" stroke="#fff8d7" opacity=".78" stroke-width="4"/>
+    <rect x="88" y="68" width="289" height="328" rx="35" fill="url(#leather)" stroke="#03252c" stroke-width="6"/>
+    <rect x="101" y="80" width="264" height="302" rx="25" fill="none" stroke="url(#brass)" stroke-width="4"/>
+    <path d="M93 142V103Q93 73 126 73H329L145 78Q103 77 99 105Z" fill="#ceffe1"/>
+    <path d="M162 84V379" stroke="#083b38" opacity=".7" stroke-width="5"/>
+    <path d="M166 84V379" stroke="#96f6d2" opacity=".3" stroke-width="3"/>
+    <use href="#clasp" y="136"/><use href="#clasp" y="200"/><use href="#clasp" y="264"/><use href="#clasp" y="328"/>
+    <g transform="translate(263 224)">
+      <ellipse rx="87" ry="105" fill="#012029" stroke="url(#brass)" stroke-width="8"/>
+      <ellipse rx="78" ry="96" fill="#053637" stroke="#c18145" stroke-width="2"/>
+      <path fill="url(#brass)" d="M-60 48Q-53 17-22 9L-16 0Q-36-14-34-43C-31-85 29-85 33-44Q35-19 17 0L22 9Q54 17 60 48Q37 83 0 83Q-37 83-60 48Z"/>
+      <path d="M-27-45Q-19-70 7-65Q-16-60-27-37ZM-49 43Q-42 23-21 20Q-37 27-49 49Z" fill="#fffadd"/>
+      <path d="M-32 117H32" stroke="url(#ring)" stroke-width="8" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

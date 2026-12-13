@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<!-- One person's thread across the networks they use (plans/initial-design.md §5.2): their conversations as the signed-in
+    user's people join them (org.moqui.chat.ChatPersonAddress, phase 22), each with its network and who can read it, and the
+    latest messages of all of them merged by time (mr.phone.ConversationServices get#PersonThread), each with its network.
+    The composer has the network picker beside Send: a text goes to the conversation picked (send#PersonMessage). An
+    encrypted conversation is read and written on the device: in the browser its messages are decrypted on the device
+    (m-chat-sealed-text), the terminal and print say to open it, and it is written in from its row rather than picked here. A person who is not among the user's people is "Not available", with the way back. -->
+<!-- hemp: mr-phone:outline/Person -->
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-xml-screen.xsd"
+        default-menu-title="Person" default-menu-include="false">
+
+    <parameter name="personKey" required="true"/>
+    <!-- the conversation the last message went to, picked again -->
+    <parameter name="lastRoomId"/>
+
+    <!-- hemp: mr-phone:outline/Person#e4d1n -->
+    <transition name="send">
+        <actions><script><![CDATA[
+            ec.service.sync().name('mr.phone.ConversationServices.send#PersonMessage').parameters({personKey: personKey || '',
+                chatRoomId: chatRoomId || '', bodyText: bodyText || ''}).requireNewTransaction(true).disableAuthz().call()
+        ]]></script></actions>
+        <default-response url="."><parameter name="personKey"/><parameter name="lastRoomId" from="chatRoomId"/></default-response>
+        <error-response url="."><parameter name="personKey"/></error-response>
+    </transition>
+
+    <actions><script><![CDATA[
+        const out = ec.service.sync().name('mr.phone.ConversationServices.get#PersonThread').parameter('personKey', personKey || '')
+            .requireNewTransaction(true).disableAuthz().call() || {}
+        personFound = !ec.message.hasError() && !!out.person
+        ec.message.clearErrors()
+        person = out.person || {name: ''}
+        roomList = Array.from(out.roomList || [])
+        messageList = Array.from(out.messageList || [])
+        sendOptions = Array.from(out.sendRoomList || []).map((room) => ({key: room.chatRoomId, text: room.label + ' · ' + room.readersText}))
+        // the network last sent to stays picked
+        const last = lastRoomId || null
+        sendForm = {personKey: personKey, chatRoomId: last && sendOptions.some((option) => option.key === last) ? last : out.defaultRoomId || '', bodyText: ''}
+        canSend = sendOptions.length > 0
+        subtitle = ec.resource.expand('${count} conversations: ${networks}', '', {count: person.roomCount || 0, networks: person.networkNames || ''})
+    ]]></script></actions>
+
+    <widgets>
+        <section name="NotAvailable" condition="!personFound"><widgets>
+            <label text="Not available: this person is not among your conversations." type="p" style="q-ma-sm"/>
+            <link url="../Conversations" text="Back to conversations"/>
+        </widgets><fail-widgets>
+            <container style="m-record-header q-mx-sm">
+                <container style="m-record-title">
+                    <label text="${person.name}" type="h5" style="q-my-none"/>
+                    <label text="${subtitle}" type="span" style="m-muted"/>
+                </container>
+                <container style="m-record-actions">
+                    <link url="../Conversations" text="All conversations" icon="sym_o_arrow_back"/>
+                </container>
+            </container>
+            <!-- hemp: mr-phone:outline/Person#e6t2b -->
+            <form-list name="PersonRooms" list="roomList" paginate="false" skip-form="true">
+                <field name="networkName"><default-field title="Network"><display/></default-field></field>
+                <field name="name"><default-field title="Conversation">
+                    <link url="../Chat" link-type="anchor" text="${name}" parameter-map="{chatRoomId:chatRoomId, single:'true', inbox:'true'}"/>
+                </default-field></field>
+                <field name="readersText"><default-field title="Who can read">
+                    <render-mode><text type="qvt"><![CDATA[<span class="m-phone-readers" data-readers="${readers}"><q-icon name="${locked ? 'sym_o_lock' : 'sym_o_lock_open'}" size="16px" class="q-mr-xs"></q-icon>${readersText}</span>]]></text><text type="html"><![CDATA[<span class="m-phone-readers" data-readers="${readers}">${locked ? '🔒 ' : ''}${readersText}</span>]]></text><text type="tui"><![CDATA[${JSON.stringify({t: "text", text: (locked ? '🔒 ' : '') + readersText})}]]></text></render-mode>
+                </default-field></field>
+                <columns type="mobile">
+                    <column><field-ref name="name"/></column>
+                    <column><field-ref name="networkName"/><field-ref name="readersText"/></column>
+                </columns>
+            </form-list>
+            <section name="NoMessages" condition="!messageList.length"><widgets>
+                <label text="No messages with this person yet." type="p" style="m-muted q-ma-sm"/>
+            </widgets></section>
+            <!-- the person's messages of every network, by time -->
+            <!-- hemp: mr-phone:outline/Person#e9w5k -->
+            <form-list name="PersonMessages" list="messageList" paginate="false" skip-form="true">
+                <field name="whenText"><default-field title="When"><display/></default-field></field>
+                <field name="networkName"><default-field title="Network"><display/></default-field></field>
+                <field name="senderName"><default-field title="From"><display/></default-field></field>
+                <!-- an encrypted conversation's message is decrypted in the browser (m-chat-sealed-text: moqui.chat.openEvents
+                    with the device's keys), never on the server; the browser shows text until then, and where it cannot -->
+                <field name="text"><default-field title="Message">
+                    <render-mode><text type="qvt"><![CDATA[<m-chat-sealed-text class="m-wrap" room-id="${WebUtilities.encodeHtml(chatRoomId)}" event-seq="${sealedEventSeq || eventSeq}" sent-date="${sealedSentDate || sentDate}" sender-user-id="${WebUtilities.encodeHtml(senderUserId)}" sealed="${WebUtilities.encodeHtml(sealedJson)}" fallback="${WebUtilities.encodeHtml(text)}"></m-chat-sealed-text>]]></text><text type="html"><![CDATA[<span class="m-wrap">${WebUtilities.encodeHtml(text)}</span>]]></text><text type="tui"><![CDATA[${JSON.stringify({t: "text", text: text})}]]></text></render-mode>
+                </default-field></field>
+                <columns type="mobile">
+                    <column><field-ref name="senderName"/><field-ref name="text"/></column>
+                    <column><field-ref name="whenText"/><field-ref name="networkName"/></column>
+                </columns>
+            </form-list>
+            <!-- the composer: the network picker beside Send -->
+            <section name="Composer" condition="canSend"><widgets>
+                <!-- hemp: mr-phone:outline/Person#e4d1n -->
+                <form-single name="SendToPerson" transition="send" map="sendForm" focus-field="bodyText">
+                    <field name="personKey"><default-field><hidden/></default-field></field>
+                    <field name="bodyText"><default-field title="Message"><text-area rows="2" cols="60"/></default-field></field>
+                    <field name="chatRoomId"><default-field title="Send on" tooltip="The network and conversation the message goes to">
+                        <drop-down allow-empty="false"><list-options list="sendOptions" key="${key}" text="${text}"/></drop-down>
+                    </default-field></field>
+                    <field name="submitButton"><default-field title=""><submit text="Send" icon="sym_o_send"/></default-field></field>
+                    <field-layout><field-ref name="bodyText"/><field-row-big><field-ref name="chatRoomId"/><field-ref name="submitButton"/></field-row-big></field-layout>
+                </form-single>
+            </widgets><fail-widgets>
+                <label text="No conversation with this person can be written in from here. An end-to-end encrypted one is written in on your device: open it above." type="p" style="m-muted q-ma-sm"/>
+            </fail-widgets></section>
+        </fail-widgets></section>
+    </widgets>
+</screen>

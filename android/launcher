@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Compile the same launcher SVG as the web app for Android's density buckets.
+set -euo pipefail
+case "${1:-}" in
+    phone) source_icon=phone ;;
+    contacts) source_icon=contacts-e-ledger ;;
+    *) exit 2 ;;
+esac
+directory=$(cd "$(dirname "$0")" && pwd)
+for bucket in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+    dest="$2/mipmap-${bucket%:*}"
+    mkdir -p "$dest"
+    size=${bucket#*:}
+    magick -background none -density 384 "$directory/../icons/$source_icon.svg" -resize "${size}x${size}" -strip "$dest/ic_launcher.png"
+    cp "$dest/ic_launcher.png" "$dest/ic_launcher_round.png"
+    size=$((size * 108 / 48))
+    magick -background none -density 384 "$directory/../icons/$source_icon.svg" -resize "${size}x${size}" -strip "$dest/ic_launcher_foreground.png"
+done

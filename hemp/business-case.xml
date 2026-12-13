@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<business-case title="MR Phone and MR Contacts" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Why MR Phone and MR Contacts exist. The design is plans/initial-design.md.</description>
+    <narrative title="Origin">A person runs work and family on Google Messages, the phone dialer and a separate app for
+        each network. Their messages sit on servers they do not control, each network has its own app, and a call on a
+        weak network drops. MR Phone puts every conversation and every call in one app on the person's own MR Moqui
+        server, and MR Contacts keeps one address book for all of them.</narrative>
+    <narrative title="Trust">The person uses this for business and for personal calls, also in the mountains. A call
+        goes down to a weaker path before it drops. Nothing fails without a word, and the app shows who can read each
+        message.</narrative>
+    <objective id="o4b7t" priority="high">
+        <text>I read and answer every conversation, on every network I use, in one list, the way Google Messages works.</text>
+        <link type="objective" ref="story/MrPhone#a3xk9"/>
+    </objective>
+    <objective id="o9w2c" priority="high">
+        <text>Reactions, replies, GIFs, voice notes, photos, files and search work on every network, and where a network
+            cannot do one, the app does the nearest thing and tells me.</text>
+        <link type="objective" ref="story/MrPhone#a3xk9"/>
+    </objective>
+    <objective id="o1m8x" priority="high">
+        <text>My calls are as clear as the path allows, and a call does not drop while any network can carry my voice.</text>
+        <link type="objective" ref="story/MrPhone#a8vd1"/>
+    </objective>
+    <objective id="o6r3e" priority="high">
+        <text>Messages between MR Moqui users use the most secure protocol the apps can carry, and the app tells me when a
+            network or a bridge can read a message.</text>
+        <link type="objective" ref="story/MrPhone#a3xk9"/>
+    </objective>
+    <objective id="o3z5h" priority="high">
+        <text>One address book holds each person with all their numbers and networks, and every call and message shows
+            their name.</text>
+        <link type="objective" ref="story/MrPhone#a5nw4"/>
+    </objective>
+    <objective id="o7d2k" priority="high">
+        <text>The same apps serve my business and my personal life, with my business numbers and conversations kept apart.</text>
+        <link type="objective" ref="story/MrPhone#a7q2m"/>
+    </objective>
+    <objective id="o8j1n" priority="medium">
+        <text>I connect my own accounts on other networks (Signal, Telegram, WhatsApp, Instagram, apps with no API) from
+            the app.</text>
+        <link type="objective" ref="story/MrPhone#a2hj6"/>
+    </objective>
+</business-case>

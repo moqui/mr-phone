@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<!-- MR Phone's home (plans/initial-design.md §5.2, §5.4): every conversation of every network in one list
+    (mr.phone.ConversationServices find#Conversations), pinned first, then by the last message. Each shows its network and
+    who can read it (the lock only on an end-to-end encrypted one; "Your server can read these messages" on a plain or
+    bridged one; "Your carrier can read these messages" on a text), the last message, when, and the unread count; it opens
+    in the conversation (Chat, single=true), and its person's thread across networks (Person). The folders: all, unread,
+    archived and Spam and blocked. Row actions: pin, mute and archive (org.moqui.chat.ChatServices set#Notification), block
+    (ChatBlockServices block#Room, a one-to-one or phone conversation), report spam (SmsSpamServices report#Spam, a phone
+    conversation), in Spam and blocked Not spam and Unblock, and Delete for the user (ChatServices remove#Member: leave it). The list is paged by the service. Search messages opens Search. Mark all read (ChatServices mark#AllRead). Each service
+    checks that the room is the user's own. No qvue: the browser and the terminal render this XML. -->
+<!-- hemp: mr-phone:outline/Conversations -->
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-xml-screen.xsd"
+        default-menu-title="Conversations" default-menu-index="1" menu-image="sym_o_chat" menu-image-type="icon">
+
+    <parameter name="folder"/>
+    <parameter name="searchText"/>
+
+    <!-- hemp: mr-phone:outline/Conversations#e2h6t -->
+    <transition name="setPinned">
+        <actions><script><![CDATA[
+            ec.service.sync().name('org.moqui.chat.ChatServices.set#Notification').parameters({chatRoomId: chatRoomId || '',
+                isPinned: String(pinned) === 'true'}).requireNewTransaction(true).disableAuthz().call()
+        ]]></script></actions>
+        <default-response url="."><parameter name="folder"/></default-response>
+        <error-response url="."><parameter name="folder"/></error-response>
+    </transition>
+    <!-- hemp: mr-phone:outline/Conversations#e2h6t -->
+    <transition name="setMuted">
+        <actions><script><![CDATA[
+            ec.service.sync().name('org.moqui.chat.ChatServices.set#Notification').parameters({chatRoomId: chatRoomId || '',
+                isMuted: String(muted) === 'true'}).requireNewTransaction(true).disableAuthz().call()
+        ]]></script></actions>
+        <default-response url="."><parameter name="folder"/></default-response>
+        <error-response url="."><parameter name="folder"/></error-response>
+    </transition>
+    <!-- hemp: mr-phone:outline/Conversations#e2h6t -->
+    <transition name="setArchived">
+        <actions><script><![CDATA[
+            ec.service.sync().name('org.moqui.chat.ChatServices.set#Notification').parameters({chatRoomId: chatRoomId || '',
+                archived: String(archived) === 'true'}).requireNewTransaction(true).disableAuthz().call()
+            if (!ec.message.hasError()) ec.message.addMessage(ec.l10n.localize(String(archived) === 'true' ? 'Archived' : 'Moved out of the archive'), 'success')
+        ]]></script></actions>
+        <default-response url="."><parameter name="folder"/></default-response>
+        <error-response url="."><parameter name="folder"/></error-response>
+    </transition>
+    <!-- hemp: mr-phone:outline/Conversations#e2h6t -->
+    <transition name="block">
+        <actions><script><![CDATA[
+            const out = ec.service.sync().name('org.moqui.chat.ChatBlockServices.block#Room').parameter('chatRoomId', chatRoomId || '')
+                .requireNewTransaction(true).disableAuthz().call() || {}
+            if (!ec.message.hasError() && out.reasonCode === 'notBlockable') ec.message.addError(ec.l10n.localize('This conversation cannot be blocked'))
+            else if (!ec.message.hasError()) ec.message.addMessage(ec.l10n.localize('Blocked'), 'success')
+        ]]></script></actions>
+        <default-response url="."><parameter name="folder"/></default-response>
+        <error-response url="."><parameter name="folder"/></error-response>
+    </transition>
+    <!-- hemp: mr-phone:outline/Conversations#e2h6t -->
+    <transition name="unblock">
+        <actions><script><![CDATA[
+            ec.service.sync().name('org.moqui.chat.ChatBlockServices.unblock#Room').parameter('chatRoomId', chatRoomId || '')
+                .requireNewTransaction(true).disableAuthz().call()
+            if (!ec.message.hasError()) ec.message.addMessage(ec.l10n.localize('Unblocked'), 'success')
+        ]]></script></actions>
+        <default-response url="."><parameter name="folder" value="spam"/></default-response>
+        <error-response url="."><parameter name="folder" value="spam"/></error-response>
+    </transition>
+    <!-- hemp: mr-phone:outline/Conversations#e2h6t -->
+    <transition name="reportSpam">
+        <actions><script><![CDATA[
+            ec.service.sync().name('org.moqui.call.SmsSpamServices.report#Spam').parameter('chatRoomId', chatRoomId || '')
+                .requireNewTransaction(true).disableAuthz().call()
+            if (!ec.message.hasError()) ec.message.addMessage(ec.l10n.localize('Reported as spam and blocked'), 'success')
+        ]]></script></actions>
+        <default-response url="."><parameter name="folder"/></default-response>
+        <error-response url="."><parameter name="folder"/></error-response>
+    </transition>
+    <!-- hemp: mr-phone:outline/Conversations#e2h6t -->
+    <transition name="notSpam">
+        <actions><script><![CDATA[
+            ec.service.sync().name('org.moqui.call.SmsSpamServices.mark#NotSpam').parameter('chatRoomId', chatRoomId || '')
+                .requireNewTransaction(true).disableAuthz().call()
+            if (!ec.message.hasError()) ec.message.addMessage(ec.l10n.localize('Moved out of Spam'), 'success')
+        ]]></script></actions>
+        <default-response url="."><parameter name="folder" value="spam"/></default-response>
+        <error-response url="."><parameter name="folder" value="spam"/></error-response>
+    </transition>
+    <!-- delete for me: the user leaves the conversation (org.moqui.chat.ChatServices remove#Member, as BasicComms' Leave);
+        a one-to-one conversation is hidden until its next message, a group's comes back only when the user is added again -->
+    <!-- hemp: mr-phone:outline/Conversations#e2h6t -->
+    <transition name="deleteConversation">
+        <actions><script><![CDATA[
+            ec.service.sync().name('org.moqui.chat.ChatServices.remove#Member').parameter('chatRoomId', chatRoomId || '')
+                .requireNewTransaction(true).disableAuthz().call()
+            if (!ec.message.hasError()) ec.message.addMessage(ec.l10n.localize('Deleted for you'), 'success')
+        ]]></script></actions>
+        <default-response url="."><parameter name="folder"/></default-response>
+        <error-response url="."><parameter name="folder"/></error-response>
+    </transition>
+    <!-- hemp: mr-phone:outline/Conversations#e5c2m -->
+    <transition name="markAllRead">
+        <actions><script><![CDATA[
+            const out = ec.service.sync().name('org.moqui.chat.ChatServices.mark#AllRead').requireNewTransaction(true).disableAuthz().call() || {}
+            if (!ec.message.hasError()) ec.message.addMessage(ec.resource.expand('${count} conversations marked read', '', {count: out.roomCount || 0}), 'success')
+        ]]></script></actions>
+        <default-response url="."><parameter name="folder"/></default-response>
+        <error-response url="."><parameter name="folder"/></error-response>
+    </transition>
+
+    <actions><script><![CDATA[
+        const L = (text) => ec.l10n.localize(text)
+        shownFolder = ['unread', 'archived', 'spam'].includes(folder) ? folder : 'all'
+        const out = ec.service.sync().name('mr.phone.ConversationServices.find#Conversations').parameters({folder: shownFolder,
+            searchText: searchText || null, pageIndex: Number(pageIndex) || 0}).requireNewTransaction(true).disableAuthz().call() || {}
+        conversationList = Array.from(out.conversationList || [])
+        // the list's paging is the service's
+        conversationListCount = Number(out.conversationListCount || 0)
+        conversationListPageIndex = Number(out.conversationListPageIndex || 0)
+        conversationListPageSize = Number(out.conversationListPageSize || 50)
+        conversationListPageMaxIndex = Number(out.conversationListPageMaxIndex || 0)
+        conversationListPageRangeLow = Number(out.conversationListPageRangeLow || 0)
+        conversationListPageRangeHigh = Number(out.conversationListPageRangeHigh || 0)
+        unreadTotal = Number(out.unreadTotal || 0)
+        spamCount = Number(out.spamCount || 0)
+        folderTitle = {all: L('Conversations'), unread: L('Unread'), archived: L('Archived'), spam: L('Spam and blocked')}[shownFolder]
+        emptyText = {all: L('No conversations yet. Select Start chat.'), unread: L('Everything is read.'),
+            archived: L('No archived conversations.'), spam: L('Nothing in Spam and blocked.')}[shownFolder]
+        markAllConfirm = ec.resource.expand('Mark ${count} unread messages read?', '', {count: unreadTotal})
+    ]]></script></actions>
+
+    <widgets>
+        <container style="row items-center no-wrap q-pa-sm">
+            <label text="${folderTitle}" type="h5" style="col ellipsis q-my-none"/>
+            <link url="../Search" text="Search" icon="sym_o_search"/>
+            <button-menu text="More" icon="more_vert">
+                <link url="/apps/contacts/People" url-type="plain" text="Contacts" icon="sym_o_contacts"/>
+                <link url="../Calls" text="Calls" icon="sym_o_call"/>
+                <link url="." text="Archived" parameter-map="{folder:'archived', searchText:''}"/>
+                <link url="." text="Spam and blocked (${spamCount})" parameter-map="{folder:'spam', searchText:''}"/>
+                <link url="markAllRead" text="Mark all read" icon="sym_o_mark_chat_read" condition="unreadTotal &gt; 0"
+                        confirmation="${markAllConfirm}" parameter-map="{folder:shownFolder}"/>
+            </button-menu>
+        </container>
+        <container style="row items-center q-mx-sm q-mb-sm q-gutter-xs">
+            <link url="." text="All" parameter-map="{folder:'', searchText:''}" condition="shownFolder !== 'all'"/>
+            <link url="." text="Unread (${unreadTotal})" parameter-map="{folder:'unread', searchText:''}" condition="shownFolder !== 'unread'"/>
+            <container style="col"/>
+            <link url="../Chat" text="Start chat" icon="sym_o_edit" btn-type="primary"/>
+        </container>
+        <form-single name="FindConversations" transition=".">
+            <field name="folder"><default-field><hidden default-value="${shownFolder === 'all' ? '' : shownFolder}"/></default-field></field>
+            <field name="searchText"><default-field title="Find a conversation"><text-line size="30"/></default-field></field>
+            <field name="find"><default-field title=""><submit text="Find" icon="sym_o_search"/></default-field></field>
+            <field-layout><field-row-big><field-ref name="searchText"/><field-ref name="find"/></field-row-big></field-layout>
+        </form-single>
+        <section name="NoConversations" condition="!conversationList.length"><widgets>
+            <label text="${emptyText}" type="p" style="m-muted q-ma-sm"/>
+        </widgets></section>
+
+        <!-- hemp: mr-phone:outline/Conversations#e8n4r -->
+        <form-list name="ConversationList" list="conversationList" paginate="true" skip-form="true">
+            <field name="name"><default-field title="Conversation">
+                <link url="../Chat" link-type="anchor" text="${name}" parameter-map="{chatRoomId:chatRoomId, single:'true', inbox:'true'}"/>
+            </default-field></field>
+            <field name="networkName"><default-field title="Network">
+                <render-mode><text type="qvt"><![CDATA[<q-chip dense square class="q-ma-none m-tonal text-primary m-phone-network">${networkName}</q-chip>]]></text><text type="html"><![CDATA[<span class="m-phone-network">${networkName}</span>]]></text><text type="tui"><![CDATA[${JSON.stringify({t: "text", text: networkName})}]]></text></render-mode>
+            </default-field></field>
+            <!-- who can read it (plans/initial-design.md §5.4): the lock only where it is end-to-end encrypted -->
+            <field name="readersText"><default-field title="Who can read">
+                <render-mode><text type="qvt"><![CDATA[<span class="m-phone-readers" data-readers="${readers}"><q-icon name="${locked ? 'sym_o_lock' : 'sym_o_lock_open'}" size="16px" class="q-mr-xs"></q-icon>${readersText}</span>]]></text><text type="html"><![CDATA[<span class="m-phone-readers" data-readers="${readers}">${locked ? '🔒 ' : ''}${readersText}</span>]]></text><text type="tui"><![CDATA[${JSON.stringify({t: "text", text: (locked ? '🔒 ' : '') + readersText})}]]></text></render-mode>
+            </default-field></field>
+            <field name="lastText"><default-field title="Last message"><display style="m-clip"/></default-field></field>
+            <field name="lastWhen"><default-field title="When"><display/></default-field></field>
+            <field name="unreadCount"><default-field title="Unread"><display text="${unreadCount ? unreadCount : ''}" style="text-primary text-weight-bold"/></default-field></field>
+            <field name="actions"><default-field title="">
+                <button-menu text="More" icon="more_horiz">
+                    <link url="../Person" text="Person" icon="sym_o_person" condition="personKey" parameter-map="{personKey:personKey}"/>
+                    <link url="setPinned" text="${isPinned ? 'Unpin' : 'Pin'}" condition="!filtered" parameter-map="{chatRoomId:chatRoomId, pinned:!isPinned, folder:shownFolder}"/>
+                    <link url="setMuted" text="${isMuted ? 'Unmute' : 'Mute'}" condition="!filtered" parameter-map="{chatRoomId:chatRoomId, muted:!isMuted, folder:shownFolder}"/>
+                    <link url="setArchived" text="${archivedByMe ? 'Unarchive' : 'Archive'}" condition="!filtered" parameter-map="{chatRoomId:chatRoomId, archived:!archivedByMe, folder:shownFolder}"/>
+                    <link url="block" text="Block" btn-type="danger" condition="canBlock &amp;&amp; !filtered" confirmation="Block ${name}?"
+                            parameter-map="{chatRoomId:chatRoomId, folder:shownFolder}"/>
+                    <link url="reportSpam" text="Report spam" btn-type="danger" condition="canReportSpam &amp;&amp; !filtered" confirmation="Report ${name} as spam and block it?"
+                            parameter-map="{chatRoomId:chatRoomId, folder:shownFolder}"/>
+                    <link url="notSpam" text="Not spam" condition="filtered === 'spam'" parameter-map="{chatRoomId:chatRoomId}"/>
+                    <link url="unblock" text="Unblock" condition="filtered === 'blocked'" parameter-map="{chatRoomId:chatRoomId}"/>
+                    <link url="deleteConversation" text="Delete" btn-type="danger" confirmation="${deleteConfirm}"
+                            parameter-map="{chatRoomId:chatRoomId, folder:shownFolder}"/>
+                </button-menu>
+            </default-field></field>
+            <columns type="mobile">
+                <column><field-ref name="name"/><field-ref name="lastText"/><field-ref name="networkName"/><field-ref name="readersText"/></column>
+                <column><field-ref name="lastWhen"/><field-ref name="unreadCount"/><field-ref name="actions"/></column>
+            </columns>
+        </form-list>
+    </widgets>
+</screen>

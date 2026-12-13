@@ -1,0 +1,6 @@
+# The regression budget in seconds of feature time (docs/Build-Test.md, "The regression budget"), first set with the
+# conversation screens (plans/initial-design.md P3) from three runs of the server spec alone on one busy machine: 1.1 s,
+# 6.8 s and 9.3 s (the first, cold). Raise it only with the user's agreement.
+server = 7
+# The browser walk runs in the acceptance suite.
+client = 10

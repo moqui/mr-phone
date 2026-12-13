@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<screen default-menu-title="Contacts" default-menu-index="1">
+    <parameter name="searchText"/><parameter name="groupId"/><parameter name="pageIndex"/>
+    <transition name="favorite">
+        <actions><script><![CDATA[
+            ec.service.sync().name('mr.phone.ContactServices.change#PersonalCard')
+                .parameters({partyId, operation: starred === 'Y' ? 'star' : 'unstar'}).call()
+        ]]></script></actions>
+        <default-response url="."><parameter name="searchText"/><parameter name="groupId"/></default-response>
+    </transition>
+    <actions><script><![CDATA[
+        const book = (name, params) => ec.service.sync().name('mantle.party.ContactBookServices.' + name).parameters(params || {}).call()
+        const id = book('ensure#UserDefaultContactBook')?.contactBookId
+        const current = Array.from(book('get#UserContactBooks')?.contactBookList || []).find(row => row.contactBookId === id)
+        groupOptions = Array.from(current?.groupList || [])
+        const rows = id ? book('find#ContactBookParties', {contactBookId: id, text: searchText || null,
+            contactBookGroupId: groupId || null, orderByField: '-isFavorite NULLS LAST,^firstName,^lastName,^organizationName',
+            pageIndex: Math.max(0, Number(pageIndex) || 0), pageSize: 40}) : null
+        contactList = Array.from(rows?.contactList || []).map(row => ({...row,
+            groups: Array.from(row.groupList || []).map(g => g.groupName).join(', ')}))
+        contactListCount = rows?.contactListCount || 0
+        contactListPageIndex = rows?.contactListPageIndex || 0
+        contactListPageSize = 40
+        contactListPageMaxIndex = rows?.contactListPageMaxIndex || 0
+        contactListPageRangeLow = rows?.contactListPageRangeLow || 0
+        contactListPageRangeHigh = rows?.contactListPageRangeHigh || 0
+    ]]></script></actions>
+    <widgets>
+        <container style="row items-center q-pa-sm">
+            <label text="Contacts" type="h5" style="col q-my-none"/>
+            <link url="../Add" text="Add or import" icon="sym_o_person_add" btn-type="primary"/>
+            <link url="/apps/phone/Conversations" url-type="plain" text="MR Phone" icon="sym_o_call"/>
+        </container>
+        <form-single name="FindPeople" transition=".">
+            <field name="searchText"><default-field title="Name, number or email"><text-line/></default-field></field>
+            <field name="groupId"><default-field title="Group"><drop-down allow-empty="true">
+                <list-options list="groupOptions" key="${contactBookGroupId}" text="${groupName}"/>
+            </drop-down></default-field></field>
+            <field name="find"><default-field title=""><submit text="Search" icon="sym_o_search"/></default-field></field>
+        </form-single>
+        <section name="Empty" condition="!contactList.length"><widgets>
+            <label text="No contacts found. Change the search or add a contact." type="p" style="q-pa-sm"/>
+        </widgets></section>
+        <form-list name="People" list="contactList" paginate="true" skip-form="true">
+            <field name="name"><conditional-field condition="isPersonal" title="Name">
+                <link url="../Card" link-type="anchor" text="${name}" parameter-map="{partyId}"/>
+            </conditional-field><default-field title="Name"><display/></default-field></field>
+            <field name="phone"><default-field title="Phone"><display/></default-field></field>
+            <field name="emailAddress"><default-field title="Email"><display/></default-field></field>
+            <field name="groups"><default-field title="Groups"><display/></default-field></field>
+            <field name="favorite"><conditional-field condition="isPersonal" title="Favorite">
+                <link url="favorite" text="${isFavorite ? '★ Remove' : '☆ Add'}"
+                    parameter-map="{partyId, starred:isFavorite ? 'N' : 'Y', searchText, groupId}"/>
+            </conditional-field><default-field title=""><display text=""/></default-field></field>
+            <columns type="mobile">
+                <column><field-ref name="name"/><field-ref name="phone"/><field-ref name="emailAddress"/></column>
+                <column><field-ref name="favorite"/><field-ref name="groups"/></column>
+            </columns>
+        </form-list>
+    </widgets>
+</screen>

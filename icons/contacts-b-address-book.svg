@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- MR Contacts option B: a bound address book with A to Z tabs -->
+  <rect width="108" height="108" rx="24" fill="#2F4A7A"/>
+  <rect x="28" y="22" width="46" height="64" rx="5" fill="#F4E9D8"/>
+  <rect x="28" y="22" width="9" height="64" rx="4" fill="#D9C7A8"/>
+  <g fill="#E6B655">
+    <rect x="74" y="28" width="8" height="10" rx="2"/>
+    <rect x="74" y="42" width="8" height="10" rx="2"/>
+    <rect x="74" y="56" width="8" height="10" rx="2"/>
+    <rect x="74" y="70" width="8" height="10" rx="2"/>
+  </g>
+  <circle cx="56" cy="45" r="8" fill="#2F4A7A"/>
+  <path d="M42 68c1-9 7-13 14-13s13 4 14 13z" fill="#2F4A7A"/>
+</svg>

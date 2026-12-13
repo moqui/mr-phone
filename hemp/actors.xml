@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<actors xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>The actors of MR Phone and MR Contacts. The Owner is usually also the Phone Administrator.</description>
+    <actor name="Owner">
+        <description>person who uses MR Phone and MR Contacts for their own messages, calls and contacts, for work and
+            for personal use</description>
+    </actor>
+    <actor name="Correspondent">
+        <description>person the Owner messages or calls, on any network; may have no account on the server</description>
+    </actor>
+    <actor name="Phone Administrator">
+        <description>person who runs the server and sets up the VoIP provider, the numbers and the network bridges</description>
+    </actor>
+    <actor name="Carrier" nature="organization">
+        <description>the mobile carrier of the Owner's SIM line: mobile data and the cellular voice network the call
+            ladder falls back to</description>
+    </actor>
+    <actor name="VoIP Provider" nature="organization">
+        <description>the SIP trunk and messaging provider that holds the Owner's number (Telnyx first)</description>
+    </actor>
+    <actor name="Network" nature="organization">
+        <description>an outside messaging network: Signal, Telegram, WhatsApp, Instagram, Messenger, Google Messages,
+            Hinge and others</description>
+    </actor>
+</actors>

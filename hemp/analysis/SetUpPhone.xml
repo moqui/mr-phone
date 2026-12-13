@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/SetUpPhone" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Phase P1 (plans/initial-design.md §5.1, §5.7): the install of the two APKs and one sign-in. Read on
+        mr-moqui origin/master, 2026-12-12; the framework work of P1 is on the mr-moqui branch app-identity-per-build.</description>
+    <overlap id="n7k2d" extent="partial">
+        <text>A second APK with its own application id, label and icon builds from crates/moqui-mobile and installs beside
+            the main app (README "Another app": MOQUI_ANDROID_APP_ID, MOQUI_ANDROID_APP_LABEL, MOQUI_ANDROID_RES). Every
+            build took the org.moqui.mobile: links (SSO, room, call, dial, join), so Android asked which app opens one. P1
+            makes each build's link scheme its own application id (lower case, _ as -) in the manifest, the Kotlin and the
+            Rust, so a call link opens only the app that made it. The SSO hand-back of a second build is
+            &lt;its id&gt;:/sso, which the server takes only when webapp-list/webapp[webroot]@app-redirect-uris lists it.
+            A chat room's join page still opens the main app's org.moqui.mobile:/join link.</text>
+        <link type="analysed" ref="story/SetUpPhone#a1t7x"/>
+    </overlap>
+    <overlap id="n3w9f" extent="partial">
+        <text>The server keeps one push registration per device key, so per app on a phone, with the app's id in appId.
+            The app sent org.moqui.mobile for every build, and no sender could push to one app: a ring went to both APKs.
+            P1 sends the build's own id and the kinds it takes (MOQUI_ANDROID_PUSH_KINDS: call, chat, contacts, notice,
+            sim), and send#WebPush takes appIdList. A registration with no app id or kinds still takes every push. The
+            phone APK builds with no push kinds (every kind), the contacts APK with contacts.</text>
+        <link type="analysed" ref="story/SetUpPhone#a1t7x"/>
+        <link type="existing" artifact="service:org.moqui.ui.NotificationServices.register#PushDevice"/>
+        <link type="existing" artifact="service:org.moqui.ui.NotificationServices.send#WebPush"/>
+    </overlap>
+    <overlap id="n5q1t" extent="partial">
+        <text>Each build has its own Android contacts sync account (&lt;applicationId&gt;.account), with no secret in
+            AccountManager. P1 keeps the MR Moqui account's server and user name in its user data, and the other build's
+            sign-in offers them, read only when both APKs are signed by the same key (Android's rule for another app's
+            accounts, and a signature check in SiblingAccounts.kt). The account is the APK's that turned the contacts sync
+            on (the contacts APK); the person still signs in once in the other APK, by single sign-on in a browser already
+            signed in, or by the password.</text>
+        <link type="analysed" ref="story/SetUpPhone#a1t7x"/>
+    </overlap>
+    <gap id="n9e4c">
+        <text>Not built, by decision: one device key for both APKs. A key or session token in AccountManager is outside
+            the Android Keystore; one key for two apps would end both apps' push registrations at one sign-out and could
+            not be revoked for one app; and the server would need a new path that makes a key from a key. Each APK keeps
+            its own device key. The design names the open choice (plans/initial-design.md §5.1).</text>
+        <link type="analysed" ref="story/SetUpPhone#a1t7x"/>
+    </gap>
+    <overlap id="n8h4m" extent="partial">
+        <text>The server had one web app manifest and one favicon. P1 adds app-icon and app-name to a subscreens-item
+            of apps.xml: the app's pages show its favicon and link /manifest.webmanifest?app=&lt;name&gt;, the server's
+            manifest with the app's name, icon, id and start URL, and the shell changes them from app to app. This
+            component's Phone and Contacts roots name their icons when their screens are built (P3, P6).</text>
+        <link type="analysed" ref="story/SetUpPhone#a1t7x"/>
+    </overlap>
+    <overlap id="n2g6v" extent="partial">
+        <text>Trunks, numbers, caller IDs and fraud limits are recorded in System › Voice. The Telnyx profile is not
+            verified live (Voice.js VERIFIED_PROFILES is empty); P2 checks it on a new number.</text>
+        <link type="analysed" ref="story/SetUpPhone#a4c8z"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/System/Voice.xml"/>
+    </overlap>
+    <gap id="n6r1k">
+        <text>The port of the Owner's number is the Owner's step with the provider; it waits until P5 is phone passed
+            and 10DLC is approved (plans/initial-design.md §5.0).</text>
+        <link type="analysed" ref="story/SetUpPhone#a9m3p"/>
+    </gap>
+    <overlap id="n0w8e" extent="partial">
+        <text>The default phone and SMS roles come from tauri-plugin-sim-dialer and tauri-plugin-sim-sms in the --phone
+            build (Comms-Messaging2 MG10 to MG12), checked on the emulator only.</text>
+        <link type="analysed" ref="story/SetUpPhone#a6b2q"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Settings/PhoneDevices.xml"/>
+    </overlap>
+    <overlap id="n4t3x" extent="partial">
+        <text>The SIM line for the cellular fallback (P5): BasicComms Settings, Calls with no data
+            (Settings/PhoneFallback.xml, store#CallThroughSettings): the phone's SIM number, used once the code texted
+            to it is entered (verify#SimNumber), a PIN for calls by hand, and "In encrypted calls, allow the cellular
+            fallback" (D8, off by default). The call-through number is a voice admin's (System › Voice, a number routed
+            to the Owner's call-through). The handoff key comes per leg as it binds, and the call-through key while the
+            phone has data (get#CallThroughKey, for the phone app's device key alone, made again for a new phone and
+            every 30 days); the phone keeps both in memory only. Not checked on a phone; the code text not checked
+            against a live provider.</text>
+        <link type="analysed" ref="story/SetUpPhone#a0r5k"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Settings/PhoneFallback.xml"/>
+        <link type="existing" artifact="service:org.moqui.call.CallHandoffServices.store#CallThroughSettings"/>
+        <link type="existing" artifact="service:org.moqui.call.CallHandoffServices.verify#SimNumber"/>
+    </overlap>
+    <overlap id="n7c5j" extent="partial">
+        <text>Caller-ID grants per number and user (PhoneNumberUser) and number routes are built. The Business and
+            Personal filter and the per-contact default caller ID are gaps (P8).</text>
+        <link type="analysed" ref="story/SetUpPhone#a3u8h"/>
+        <link type="existing" artifact="screen:component://basic-comms/screen/BasicComms/Settings/Phone.xml"/>
+    </overlap>
+</analysis>

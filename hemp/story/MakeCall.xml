@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-story title="Make a call" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Calls that hold: the ladder, call-through and the SIM ring (plans/initial-design.md §5.5).</description>
+    <activity id="a6u3w" actors="Owner"><action>records a call to a contact or a number, with the caller ID they choose</action></activity>
+    <alternate after="a6u3w">
+        <activity id="a0e7b" actors="Owner VoIPProvider"><condition>If the phone has no data connection</condition><action>record the call with the Owner's number as caller ID</action></activity>
+    </alternate>
+    <activity id="a8n5r" actors="Correspondent Owner"><action>record a call in, which rings the app</action></activity>
+    <alternate after="a8n5r">
+        <activity id="a3d9t" actors="Owner"><condition>If the app cannot take the call</condition><action>records the answer of the call on the SIM line</action></activity>
+    </alternate>
+    <activity id="a5k6f" actors="Owner"><action>reviews the call's quality mark during the call</action></activity>
+    <alternate after="a5k6f">
+        <activity id="a2v1y" actors="Owner Correspondent"><condition>If the network gets weak</condition><action>review the call on low-bitrate audio, with no hang-up</action></activity>
+        <activity id="a9x4g" actors="Owner Correspondent"><condition>If data fails, or by the Owner's choice</condition><action>review the same call on the carrier's voice network, with no hang-up</action></activity>
+        <activity id="a4w2z" actors="Owner Correspondent"><condition>If data comes back</condition><action>review the same call on VoIP again</action></activity>
+    </alternate>
+    <activity id="a7m0j" actors="Owner Correspondent"><action>review the call with no drop through a change between Wi-Fi and mobile data</action></activity>
+    <activity id="a1q6l" actors="Owner"><action>reviews the call in the history, with each step change and its quality</action></activity>
+</process-story>
