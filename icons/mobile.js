@@ -1,24 +1,93 @@
 // Keep private content in memory. History stores the folder only.
 (() => {
     const contacts = location.pathname.replace(/\/$/, "") === "/contacts"
+    const calls = !contacts && new URLSearchParams(location.search).get("tab") === "calls"
+    const chats = !contacts && !calls
     const view = contacts ? "contacts" : "phone"
     const find = selector => document.querySelector(selector)
     const list = find("ol")
     const status = find('[role="status"]')
     const next = find("#next")
     const input = find("input")
-    const filters = contacts ? {all: "All", favorites: "Favorites"} :
-        {all: "All", unread: "Unread", archived: "Archived", spam: "Spam"}
+    const filters = calls ? {all: "All", missed: "Missed"} : contacts ? {all: "All", favorites: "Favorites"} :
+        {all: "All", ...(window.moquiDesktop?.sim?.threads ? {sms: "SMS"} : {}), unread: "Unread", archived: "Archived", spam: "Spam"}
     const node = (tag, text, cls) => {
         const element = document.createElement(tag)
         element.textContent = text || ""
         if (cls) element.className = cls
         return element
     }
+    const dialer = "/qapps/phone/Calls/Dialer"
+    const numberOf = value => {
+        const clean = String(value || "").replace(/[\s().-]/g, "")
+        return /^\+?\d{1,20}$/.test(clean) ? clean : ""
+    }
+    function quickActions(li, item, name) {
+        const number = numberOf(item.phone)
+        if (!number) return
+        const buttons = find("#actions").content.cloneNode(true)
+        const text = buttons.querySelector(".text-action")
+        text.href = window.moquiDesktop?.sim ? "/qapps/phone/Chat?inbox=mobile&simTo=" + encodeURIComponent(number) : "sms:" + number
+        text.setAttribute("aria-label", "Text " + name)
+        const phone = buttons.querySelector(".call-action")
+        phone.href = dialer + "?number=" + encodeURIComponent(number)
+        phone.setAttribute("aria-label", "Open dialer for " + name)
+        li.append(buttons)
+    }
+
+    // Merge SIM and account history on the phone. Only the date cursor goes back to the server.
+    async function recentCalls(before, signal) {
+        const sim = window.moquiDesktop?.sim
+        let serverCalls = [], offline = false
+        try {
+            const response = await fetch("/phone/rows?view=calls&beforeDate=" + (before || ""), {signal, cache: "no-store"})
+            if (!response.ok) throw Error()
+            serverCalls = (await response.json()).calls
+            if (!Array.isArray(serverCalls)) throw Error()
+        } catch (error) {
+            if (!sim?.callLog || signal.aborted) throw error
+            serverCalls = []
+            offline = true
+        }
+        let merged
+        if (sim?.callLog) {
+            try { merged = await sim.callLog({serverCalls, before: before || null, limit: 30, markSeen: false}) }
+            catch (error) { if (offline) throw error }
+        }
+        if (offline && !Array.isArray(merged?.calls)) throw Error()
+        const rows = merged?.calls || serverCalls.map(c => ({
+            name: c.otherNames?.join(", "), number: c.otherNumberList?.length === 1 ? c.otherNumberList[0] : "",
+            time: c.startedDate, outcome: c.outcome, room: c.chatRoomId, direction: c.role === "caller" ? "out" : "in"
+        }))
+        let names = {}
+        const numbers = rows.map(c => c.number).filter(Boolean)
+        if (numbers.length && window.moquiDesktop?.contactNames) {
+            try { names = await window.moquiDesktop.contactNames(numbers) || {} } catch { /* Use the name from history. */ }
+        }
+        const cursor = merged?.calls ? merged.before : rows.length === 30 && rows.at(-1).time
+        return {offline, cursor: cursor && (!before || +cursor < +before) ? cursor : null, rows: rows.map(c => {
+            const missed = c.outcome === "missed"
+            const label = missed ? "Missed" : c.outcome === "declined" ? "Declined" :
+                c.outcome === "blocked" ? "Blocked" : c.direction === "out" ? "Outgoing" : "Incoming"
+            const date = new Date(Number(c.time))
+            return {name: names[c.number] || c.name || c.number || "Unknown caller", phone: c.number, room: c.room,
+                missed, preview: label + (c.count > 1 ? " (" + c.count + ")" : ""),
+                time: c.time && !isNaN(date) ? date.toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) : ""}
+        })}
+    }
+
+    if (calls) {
+        find("#manage").href = "/qapps/phone/Calls/History"
+        find("#manage").setAttribute("aria-label", "Manage calls")
+        find("#filter").setAttribute("aria-label", "Call settings")
+        find("#tools").hidden = false
+        find("form").hidden = true
+        find("#compose").href = dialer
+        find("#compose").textContent = "Dial pad"
+        find("#compose").className = "dial"
+    }
     if (contacts) {
-        document.title = "MR Contacts"
         find("h1").textContent = "Contacts"
-        find("link[rel=icon]").href = find("#identity").src = "/mr-phone/contacts-e-ledger.svg"
         input.placeholder = "Find a name, number or email"
         find("#manage").setAttribute("aria-label", "Manage contacts")
         find("#filter").setAttribute("aria-label", "Filter contacts")
@@ -26,23 +95,61 @@
         find("#compose").href = "/qapps/contacts/Add"
         find("#compose").textContent = "Add contact"
     }
-    find('footer a[href="/' + view + '"]').setAttribute("aria-current", "page")
+    find('footer a[href="/' + (calls ? "phone?tab=calls" : view) + '"]').setAttribute("aria-current", "page")
     for (const [key, label] of Object.entries(filters)) {
         const link = node("a", label)
         link.href = "#" + key
         find("nav").append(link)
     }
     function showFilters(open) {
-        find("#folders").hidden = !open
+        find("#folders").hidden = chats && !filters.sms && !open
+        find("#extras").hidden = !open
         find("#filter").setAttribute("aria-expanded", String(open))
-        find("#deepSearch").hidden = contacts || !open
+        find("#deepSearch").hidden = !chats || !open || location.hash === "#sms"
     }
-    find("#filter").onclick = () => showFilters(find("#folders").hidden)
+    find("#deviceChats").hidden = !filters.sms
+    if (contacts) {
+        find("#options").href = "/qapps/contacts/People"
+        find("#options").textContent = "Groups and import"
+    }
+    if (calls) find("#options").href = "/qapps/phone/Settings/Phone"
+    showFilters(false)
+    find("#filter").onclick = () => showFilters(find("#extras").hidden)
     input.onfocus = () => showFilters(true)
+    // Device-only searches never go to the account server.
+    async function deviceMessages() {
+        const host = window.moquiDesktop
+        const state = await host.sim.state()
+        if (!state?.sms?.held) return null
+        const result = await host.sim.threads({limit: 200})
+        const threads = Array.isArray(result) ? result : result?.threads
+        if (!Array.isArray(threads)) throw Error()
+        const visible = threads.filter(t => t.threadId != null && !t.blocked)
+        const numbers = [...new Set(visible.flatMap(t => t.numbers || [t.key]).filter(Boolean))]
+        const names = Object.create(null)
+        if (host.contactNames) {
+            for (let i = 0; i < numbers.length; i += 50) {
+                try { Object.assign(names, await host.contactNames(numbers.slice(i, i + 50))) }
+                catch { break }
+            }
+        }
+        return visible.sort((a, b) => b.date - a.date).map(t => {
+            const keys = t.numbers?.length ? t.numbers : [t.key || ""]
+            const name = keys.map(k => names[k] || k.replace(/^x:/, "")).join(", ")
+            return {name, room: "sim:" + t.threadId, preview: t.snippet, unread: t.unreadCount,
+                time: new Date(Number(t.date)).toLocaleDateString([], {month: "short", day: "numeric"}),
+                network: "SMS / MMS", readers: "Carrier · No end-to-end encryption", numbers: keys.join(" ")}
+        }).filter(t => !query || [t.name, t.numbers, t.preview].join(" ").toLowerCase().includes(query.toLowerCase()))
+    }
+
     function row(item) {
         const li = node("li")
         const name = item.name || item.phone || item.email || "Unknown"
-        const link = node(item.partyId || item.room ? "a" : "div", "", "record")
+        const link = node(item.partyId || item.room || calls ? "a" : "div", "", "record")
+        if (calls) {
+            link.href = numberOf(item.phone) ? dialer + "?number=" + encodeURIComponent(numberOf(item.phone)) : "/qapps/phone/Calls/History"
+            if (item.missed) li.className = "missed"
+        }
         if (item.partyId) link.href = "/qapps/contacts/Card?partyId=" + encodeURIComponent(item.partyId)
         if (item.room) link.href = "/qapps/phone/Chat?single=true&inbox=mobile&chatRoomId=" + encodeURIComponent(item.room)
         const initial = Array.from(name.trim())[0] || "?"
@@ -54,7 +161,7 @@
         const prefix = name + ": "
         const preview = item.preview?.startsWith(prefix) ? item.preview.slice(prefix.length) : item.preview
         body.append(title, node("span", contacts ? item.phone || item.email : preview, "preview"))
-        if (!contacts) body.append(node("small", [item.network, item.readers].filter(Boolean).join(" · "), "access"))
+        if (chats) body.append(node("small", [item.network, item.readers].filter(Boolean).join(" · "), "access"))
         link.append(avatar, body)
         if (item.unread) {
             const badge = node("span", String(item.unread), "badge")
@@ -62,6 +169,7 @@
             link.append(badge)
         }
         li.append(link)
+        if (contacts || (calls && !item.room)) quickActions(li, item, name)
         return li
     }
     let pending, query = "", page = 0
@@ -72,13 +180,42 @@
         const folder = Object.hasOwn(filters, hash) ? hash : "all"
         for (const link of document.querySelectorAll("nav a"))
             link.setAttribute("aria-current", link.hash === "#" + folder ? "page" : "false")
-        if (folder !== "all") showFilters(true)
-        find("h1").textContent = folder === "all" ? (contacts ? "Contacts" : "Chats") : filters[folder]
+        if (chats && !filters.sms && folder !== "all") showFilters(true)
+        if (chats) {
+            input.placeholder = folder === "sms" ? "Search recent device texts" : "Search conversations"
+            find("#deepSearch").hidden = folder === "sms" || find("#extras").hidden
+        }
+        find("h1").textContent = calls ? "Calls" : contacts ? "Contacts" : folder === "all" ? "Chats" : filters[folder]
         find("#archive").hidden = true
-        if (!index) list.replaceChildren()
+        if (!index) { page = 0; list.replaceChildren() }
         next.hidden = true
         status.textContent = "Loading…"
         try {
+            if (folder === "sms") {
+                const rows = await deviceMessages()
+                if (pending !== request) return
+                if (!rows) {
+                    status.textContent = "Make MR Phone your default SMS app to see device texts."
+                    showFilters(true)
+                } else {
+                    list.append(...rows.map(row))
+                    status.textContent = rows.length ? "" : query ? "No recent texts match." : "No device texts yet."
+                }
+                return
+            }
+            if (calls) {
+                const result = await recentCalls(index, request.signal)
+                if (pending !== request) return
+                page = index
+                const shown = result.rows.filter(item => folder !== "missed" || item.missed)
+                list.append(...shown.map(row))
+                status.textContent = result.offline ? "Showing device calls only." : list.children.length ? "" :
+                    result.cursor ? "No matches on this page." : folder === "missed" ? "No missed calls." : "No calls yet."
+                next.hidden = !result.cursor
+                next.textContent = "Show earlier calls"
+                next.onclick = () => load(result.cursor)
+                return
+            }
             const params = new URLSearchParams({view, folder, pageIndex: index, searchText: query})
             const response = await fetch("/" + view + "/rows?" + params, {cache: "no-store", signal: request.signal})
             if (!response.ok) throw Error()
@@ -112,7 +249,7 @@
     const message = handoff.querySelector("textarea")
     const choose = find("#chooseApp")
     const nativeShare = window.moquiDesktop?.share
-    if (!contacts && (nativeShare || navigator.share)) {
+    if (chats && (nativeShare || navigator.share)) {
         find("#otherApp").hidden = false
         find("#otherApp").onclick = () => { handoff.showModal(); message.focus() }
         find("#dismiss").onclick = () => handoff.close()
@@ -136,7 +273,14 @@
             }
         }
     }
-    window.addEventListener("hashchange", () => load(0))
+    window.addEventListener("hashchange", () => {
+        // Never reuse a local SMS search in a server-backed tab.
+        input.value = query = ""
+        load(0)
+    })
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && !handoff.open && !page) load(0)
+    })
     window.addEventListener("pageshow", () => load(0))
     window.addEventListener("pagehide", () => {
         pending?.abort()

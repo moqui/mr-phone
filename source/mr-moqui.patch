@@ -2697,9 +2697,16 @@ index cf7731313..1fab80a89 100644
      for (c, s) in run_order(components, args.acceptance, false)? {
          let component = &components[c];
 diff --git a/crates/moqui-mobile/Cargo.lock b/crates/moqui-mobile/Cargo.lock
-index 2d4ce3e8d..06606f53f 100644
+index 2d4ce3e8d..ae99e79f1 100644
 --- a/crates/moqui-mobile/Cargo.lock
 +++ b/crates/moqui-mobile/Cargo.lock
+@@ -3729,5 +3729,5 @@
+ [[package]]
+ name = "moqui-mobile"
+-version = "0.1.0"
++version = "0.1.1"
+ dependencies = [
+  "aes-gcm",
 @@ -6526,8 +6526,10 @@
  version = "0.1.0"
  dependencies = [
@@ -2711,6 +2718,17 @@ index 2d4ce3e8d..06606f53f 100644
 + "sha2 0.11.3",
   "tauri",
   "tauri-plugin",
+diff --git a/crates/moqui-mobile/Cargo.toml b/crates/moqui-mobile/Cargo.toml
+index f2cc5a347..eefa1e10e 100644
+--- a/crates/moqui-mobile/Cargo.toml
++++ b/crates/moqui-mobile/Cargo.toml
+@@ -5,5 +5,5 @@
+ [package]
+ name = "moqui-mobile"
+-version = "0.1.0"
++version = "0.1.1"
+ description = "Mobile app: the client of an MR Moqui server in a Tauri WebView"
+ edition = "2021"
 diff --git a/crates/moqui-mobile/README.md b/crates/moqui-mobile/README.md
 index fd592e913..6b131a414 100644
 --- a/crates/moqui-mobile/README.md

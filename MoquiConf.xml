@@ -3,13 +3,12 @@
 <moqui-conf xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-moqui-conf.xsd">
     <chat contact-service="mantle.party.ContactBookServices.find#ContactPeople"/>
     <screen-facade>
-        <!-- the two apps (plans/initial-design.md §3, §5.7), each with its own icon and name for its favicon and web app
-            manifest (docs/ui/Qvt-Client.md, Install and Web Push); the icons are served by icons.xml below -->
+        <!-- Keep existing contact links valid inside MR Phone. -->
         <screen location="component://webroot/screen/webroot/apps.xml">
             <subscreens-item name="phone" menu-title="Phone" menu-index="23" location="component://mr-phone/screen/Phone.xml"
                     app-icon="/mr-phone/phone.svg" app-name="MR Phone"/>
-            <subscreens-item name="contacts" menu-title="Contacts" menu-index="24" location="component://mr-phone/screen/Contacts.xml"
-                    app-icon="/mr-phone/contacts-e-ledger.svg" app-name="MR Contacts"/>
+            <subscreens-item name="contacts" menu-title="Contacts" menu-include="false" location="component://mr-phone/screen/Contacts.xml"
+                    app-icon="/mr-phone/phone.svg" app-name="MR Phone"/>
         </screen>
         <!-- the launcher icons (icons/), public: a browser fetches an installed app's icon with no session -->
         <screen location="component://webroot/screen/webroot.xml">
