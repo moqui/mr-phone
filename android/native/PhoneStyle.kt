@@ -271,6 +271,8 @@ private fun PhoneHomeActivity.barTitle(text: String, sp: Int) = label(text, sp).
 }
 
 /** Page title bar: an optional start action, the centered title, then the end actions. */
+fun PhoneHomeActivity.reportMenu() = IssueReport.menu(this).apply { setTextColor(ink) }
+
 fun PhoneHomeActivity.topBar(title: String, vararg actions: View, lead: View? = null): View =
     CenterBar(this, slot(if (lead == null) emptyArray<View>() else arrayOf(lead)), barTitle(title, 22), slot(actions)).apply {
         minimumHeight = dp(64)

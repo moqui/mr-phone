@@ -442,7 +442,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         scrollView = null
         val contact = currentContact
         if (contact != null) {
-            panel.addView(threadBar(displayName(contact), { back() }, icon("Refresh", "Refresh") { refreshState() }), size())
+            panel.addView(threadBar(displayName(contact), { back() }, icon("Refresh", "Refresh") { refreshState() }, reportMenu()), size())
         } else {
             val lead = icon("Back", "Back to chats") { host.onBackPressedDispatcher.onBackPressed() }
             if (store.configured) {

@@ -301,7 +301,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         current = key
         panel.removeAllViews()
         panel.addView(threadBar(name, { back() },
-            icon("Open", "Open Google Messages for history") { messagesApp() }), size())
+            icon("Open", "Open Google Messages for history") { messagesApp() }, reportMenu()), size())
         panel.addView(caption("Notification preview. Google Messages chooses RCS or SMS."), size())
         // A short conversation rests on the composer, as in a messaging app; a long one scrolls.
         val list = box().apply { gravity = Gravity.BOTTOM; setPadding(dp(4), 0, dp(4), dp(8)) }

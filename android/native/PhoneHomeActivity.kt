@@ -107,6 +107,11 @@ class PhoneHomeActivity : ComponentActivity() {
     fun dialog(builder: AlertDialog.Builder, sensitive: Boolean = false): AlertDialog = ObscuredTouches.show(builder) { dialog ->
         if (sensitive) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }.also { shown ->
+        shown.getButton(AlertDialog.BUTTON_NEUTRAL)?.takeIf { it.visibility != View.VISIBLE }?.apply {
+            text = "Report an issue"
+            visibility = View.VISIBLE
+            setOnClickListener { IssueReport.show(this@PhoneHomeActivity) }
+        }
         listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL).forEach {
             shown.getButton(it)?.setTextColor(accent)
         }
@@ -229,8 +234,8 @@ class PhoneHomeActivity : ComponentActivity() {
     private fun directory(contacts: Boolean) {
         if (contacts) body.addView(topBar("Contacts", icon("Add", "Add contact") {
             open(Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI))
-        }), size())
-        else body.addView(topBar("Calls"), size())
+        }, reportMenu()), size())
+        else body.addView(topBar("Calls", reportMenu()), size())
         val allowed = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         if (contacts && !allowed) {
             val permission = Manifest.permission.READ_CONTACTS
@@ -433,6 +438,7 @@ class PhoneHomeActivity : ComponentActivity() {
      * in the free space above the keys; the keys and the call button share one center line.
      */
     private fun keypad() {
+        body.addView(reportMenu(), LinearLayout.LayoutParams(dp(48),dp(48)).apply { gravity = Gravity.END })
         val rowWidth = minOf(resources.displayMetrics.widthPixels - dp(32), dp(336))
         val keyRoom = (resources.configuration.screenHeightDp - 320) / 4 - 12
         val key = minOf(dp(keyRoom.coerceIn(56, 78)), rowWidth / 3 - dp(14))

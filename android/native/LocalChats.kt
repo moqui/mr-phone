@@ -482,7 +482,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
     }
     private fun inbox(): Unit = with(host) {
         val search = search(if (picking) "Name or phone number" else "Search messages")
-        if (picking) panel.addView(topBar(if (forwardText == null) "New chat" else "Forward to", lead = icon("Back", "Back to chats") { back() }), size())
+        if (picking) panel.addView(topBar(if (forwardText == null) "New chat" else "Forward to", reportMenu(), lead = icon("Back", "Back to chats") { back() }), size())
         else panel.addView(topBar("Chats", icon("More", "Chat options") {}.apply { setOnClickListener { options(it) } }), size())
         panel.addView(search, size())
         if (picking && allowed(Manifest.permission.READ_SMS)) panel.addView(button("Create group") { groupPicker() }, size())
@@ -668,10 +668,11 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                     val menu = PopupMenu(host, anchor)
                     menu.menu.add("Group details").setOnMenuItemClickListener { groupDetails(mms); true }
                     searchActions(menu)
+                    IssueReport.add(host, menu)
                     menu.show()
                 }
             })
-            address == null -> emptyArray<View>()
+            address == null -> arrayOf<View>(reportMenu())
             direct -> arrayOf<View>(icon("More", "Conversation options") {}.apply {
                 setOnClickListener { anchor ->
                     val menu = PopupMenu(host, anchor)

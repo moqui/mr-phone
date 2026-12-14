@@ -167,7 +167,7 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
         panel.removeAllViews()
         val chat = thread
         val refresh = icon("Refresh", "Refresh") { if (!sending) load() }
-        if (chat != null) panel.addView(threadBar(chatTitle, { back() }, refresh), size())
+        if (chat != null) panel.addView(threadBar(chatTitle, { back() }, refresh, reportMenu()), size())
         else {
             val more = icon("More", "Desktop options") {}.apply { setOnClickListener { options(it) } }
             if (companion.linked) chatsTop(panel, true, toPhone, {}, refresh, more)
