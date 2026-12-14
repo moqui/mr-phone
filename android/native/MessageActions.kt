@@ -12,6 +12,21 @@ import android.widget.LinearLayout
 private val emojiChoices = listOf("👍" to "Like", "❤️" to "Love", "😂" to "Laugh",
     "😮" to "Surprise", "😢" to "Sad", "👎" to "Dislike")
 
+internal fun unreadBoundary(items: List<Bubble>): Int {
+    val lastSent = items.indexOfLast { it.mine && !it.status.startsWith("Failed", true) }
+    return items.indices.firstOrNull { it > lastSent && items[it].unread && !items[it].mine } ?: -1
+}
+
+internal fun quickReplies(last: Bubble?): List<String> {
+    if (last == null || last.mine || last.parts.isNotEmpty() || last.text.isBlank()) return emptyList()
+    val text = last.text.trim()
+    return when {
+        text.endsWith("?") -> listOf("Yes", "No", "Maybe", "Let me check")
+        text.lowercase().trimEnd('!', '.') in listOf("thanks", "thank you") -> listOf("You’re welcome", "Anytime", "👍")
+        else -> emptyList()
+    }
+}
+
 internal fun excerpt(text: String): String {
     val compact = ReactionText.compact(text)
     if (compact.codePointCount(0, compact.length) <= 96) return compact
@@ -69,7 +84,11 @@ internal fun PhoneHomeActivity.messageActions(bubble: Bubble, input: EditText?, 
     }
     val pending = bubble.mine && bubble.status.startsWith("Sending", ignoreCase = true)
     val failed = bubble.mine && bubble.status.startsWith("Failed", ignoreCase = true)
-    if (pending) sheet.addView(caption("Sending…"), size())
+    if (pending) sheet.addView(caption("Still sending. Check your connection before trying again. Sending another copy could create a duplicate."), size())
+    if (pending) sheet.addView(button("Network settings") {
+        dialog.dismiss()
+        open(android.content.Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS))
+    }, size())
     if (failed) {
         sheet.addView(caption("Message not sent"), size())
         if (input != null) sheet.addView(button("Edit and retry") { draft(bubble.text) }, size())

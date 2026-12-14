@@ -20,6 +20,17 @@ class MessageChecks {
         check(!org.moqui.mobile.ChatMediaKt.matchesMedia("Videos", "", "", List.of(photo)));
         check(org.moqui.mobile.ChatMediaKt.matchesMedia("Links", "example", "https://example.org", List.of()));
         check(!org.moqui.mobile.ChatMediaKt.matchesMedia("Links", "", "plain text", List.of()));
+        var unread = new Bubble("Ready?", false, "Avery", 2L, "", Map.of(), List.of(), "s:2", true);
+        var sent = message("Okay", true);
+        check(MessageActionsKt.unreadBoundary(List.of(unread)) == 0);
+        check(MessageActionsKt.unreadBoundary(List.of(unread, sent)) == -1);
+        check(MessageActionsKt.unreadBoundary(List.of(sent, unread, unread)) == 1);
+        check(MessageActionsKt.unreadBoundary(List.of()) == -1);
+        check(MessageActionsKt.quickReplies(unread).contains("Let me check"));
+        check(MessageActionsKt.quickReplies(message("THANK YOU!", false)).contains("Anytime"));
+        check(MessageActionsKt.quickReplies(message("Ready?", true)).isEmpty());
+        check(MessageActionsKt.quickReplies(message("Message", false)).isEmpty());
+        check(MessageActionsKt.quickReplies(null).isEmpty());
         var source = message("Good morning :D", true);
         var heart = message("“\u200b❤️\u200b to “ Good morning :D ””", false);
         var reacted = MessageActionsKt.withReactions(List.of(source, heart));
@@ -86,6 +97,6 @@ class MessageChecks {
                 throw new AssertionError();
             } catch (IllegalArgumentException expected) {}
         }
-        System.out.println("Media, reactions, participants and text, file and captioned MMS encoding passed");
+        System.out.println("Unread boundary, suggestions, media, reactions, participants and MMS encoding passed");
     }
 }

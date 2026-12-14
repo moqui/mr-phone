@@ -26,7 +26,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                  private val setupRcs: () -> Unit) {
     private data class Person(val name: String, val number: String)
     private data class Row(val id: Long, val number: String, val text: String, val time: Long, val type: Int,
-                           val members: List<String> = emptyList(), val sender: String = number, val parts: List<ChatPart> = emptyList(), val verified: Boolean = true, val record: String = "")
+                           val members: List<String> = emptyList(), val sender: String = number, val parts: List<ChatPart> = emptyList(), val verified: Boolean = true, val record: String = "", val unread: Boolean = false)
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private lateinit var panel: LinearLayout
@@ -64,6 +64,10 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         picking = true
         render()
         load()
+    }
+    private val voice = VoiceNote(host)
+    private val microphone = host.registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        host.toast(if (granted) "Tap the voice button to record" else "Allow microphone access to record a voice message")
     }
     private var pickingFor: String? = null
     private var attached: Pair<String, MmsFile>? = null
@@ -220,6 +224,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         resume()
     }
     fun pause() {
+        voice.cancel()
         if (visible) {
             DeviceMessages.observe(null)
             rcs?.watch(null, carrier)
@@ -329,7 +334,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         val seen = mutableSetOf<String>()
         val stars = host.getSharedPreferences("stars", 0)
         val wanted = target?.let { key(it) }
-        host.contentResolver.query(Telephony.Mms.CONTENT_URI, arrayOf("_id","thread_id","msg_box","date","m_type"),
+        host.contentResolver.query(Telephony.Mms.CONTENT_URI, arrayOf("_id","thread_id","msg_box","date","m_type","read"),
             "msg_box IN (1,2,4,5,6)", null, "date DESC, _id DESC")?.use { c ->
             while (ticket == generation && out.size < count && c.moveToNext()) {
                 val message = c.getLong(0)
@@ -357,7 +362,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 val sender = info.sender.ifBlank { info.members.singleOrNull() ?: "Unknown sender" }
                 val date = c.getLong(3)
                 out.add(Row(id, raw, body, if (date < 100000000000L) date * 1000 else date,
-                    box, info.members, sender, parts, info.verified, record))
+                    box, info.members, sender, parts, info.verified, record, box == 1 && c.getInt(5) == 0))
             }
         } ?: error("MMS provider unavailable")
         return out
@@ -407,7 +412,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 if (target?.startsWith("group:") == true || target?.startsWith("unknown:") == true) return@runCatching rows
                 val wanted = target?.let { key(it) }
                 host.contentResolver.query(Telephony.Sms.CONTENT_URI,
-                    arrayOf("thread_id", "address", "body", "date", "type", "_id"),
+                    arrayOf("thread_id", "address", "body", "date", "type", "_id", "read"),
                     "type IN (1,2,4,5,6)", null, "date DESC, _id DESC")?.use { c ->
                     while (ticket == generation && rows.size < count && c.moveToNext()) {
                         val record = "s:${c.getLong(5)}:${c.getLong(3)}"
@@ -417,7 +422,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                         if (term.isNotEmpty() && !raw.contains(term) && !c.getString(2).orEmpty().contains(term, true)) continue
                         if (filterKind == "Links" && !matchesMedia("Links", "", c.getString(2).orEmpty(), emptyList())) continue
                         if (target == null && !searching && !seen.add(key(raw))) continue
-                        rows.add(Row(c.getLong(0), raw, c.getString(2).orEmpty(), c.getLong(3), c.getInt(4), record = record))
+                        rows.add(Row(c.getLong(0), raw, c.getString(2).orEmpty(), c.getLong(3), c.getInt(4), record = record, unread = c.getInt(4) == 1 && c.getInt(6) == 0))
                     }
                 } ?: error("SMS provider unavailable")
                 rows
@@ -659,6 +664,21 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         panel.addView(scroll, size(0,1f))
         val status = caption("").apply { visibility = View.GONE }
         panel.addView(status, size())
+        val suggestions = box(false).apply { gravity = Gravity.END }
+        val strip = HorizontalScrollView(host).apply {
+            isFillViewport = true
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            addView(suggestions)
+        }
+        panel.addView(strip, size())
+        val canReply = (address != null || mms != null) && selected?.verified != false
+        fun showSuggestions() {
+            strip.visibility = if (canReply && input.isEnabled && input.text.isEmpty() && file == null &&
+                suggestions.childCount > 0) View.VISIBLE else View.GONE
+        }
+        val seenKey = "seen-" + UUID.nameUUIDFromBytes(key(raw).toByteArray())
+        val seen = getPreferences(0).getLong(seenKey, 0)
         var first = true
         var newest = 0L
         renderRows = { rows ->
@@ -670,10 +690,30 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 carrierNumber(it)?.let { n -> key(n) == key(raw) } == true
             }.flatMap { it.messages }
             val simRows = rows.asReversed().map {
-                Bubble(it.text, it.type != 1, name(it.sender), it.time, when (it.type) { 5 -> "Failed"; 4,6 -> "Sending…"; else -> "" }, parts = it.parts, record = it.record)
+                Bubble(it.text, it.type != 1, name(it.sender), it.time, when (it.type) { 5 -> "Failed"; 4,6 -> "Sending…"; else -> "" }, parts = it.parts, record = it.record, unread = it.unread && it.time > seen)
             }
             val timeline = (simRows + carrierRows).sortedBy { it.time }
-            bubbles(list, timeline.takeLast(limit), title, input, route)
+            bubbles(list, timeline.takeLast(limit), title, if (canReply) input else null, route)
+            val newestUnread = simRows.lastOrNull { it.unread }?.time
+            if (newestUnread != null && newestUnread > getPreferences(0).getLong(seenKey, 0)) {
+                getPreferences(0).edit().putLong(seenKey, newestUnread).apply()
+            }
+            suggestions.removeAllViews()
+            for (reply in quickReplies(timeline.lastOrNull())) {
+                suggestions.addView(chip(reply, false) {
+                    if (input.isEnabled && input.text.isEmpty()) {
+                        input.setText(reply)
+                        input.setSelection(input.length())
+                        input.requestFocus()
+                    }
+                }.apply {
+                    minWidth = dp(54)
+                    setPadding(dp(12), 0, dp(12), 0)
+                    background = ripple(pill(paper).apply { setStroke(dp(1), muted) })
+                },
+                    LinearLayout.LayoutParams(-2, dp(48)).apply { marginStart = dp(6) })
+            }
+            showSuggestions()
             if (timeline.isEmpty()) list.addView(caption(when {
                 problem.isNotEmpty() -> "Could not read $problem. Check app permissions."
                 loading -> "Loading messages…"
@@ -702,8 +742,38 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 renderRows?.invoke(shown)
             }
         }, size())
+        fun pick(vararg types: String) {
+            if (!input.isEnabled) return
+            pickingFor = raw
+            runCatching { pickFile.launch(arrayOf(*types)) }.onFailure { toast("No file picker available") }
+        }
+        val photo = icon("Photo", "Attach photo or video by MMS") { pick("image/*", "video/*") }
+        val smile = icon("Emoji", "Insert emoji") {
+            val choices = listOf("😀", "😂", "🥰", "😍", "😊", "😢", "😮", "😎", "❤️", "👍", "🙏", "🎉", "🔥", "👋", "👏", "💯")
+            val grid = android.widget.GridLayout(host).apply { columnCount = 4 }
+            val chooser = dialog(android.app.AlertDialog.Builder(host).setView(grid).setNegativeButton("Close", null))
+            for (emoji in choices) grid.addView(label(emoji, 24).apply {
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    if (input.isEnabled) {
+                        val a = input.selectionStart.coerceAtLeast(0)
+                        val b = input.selectionEnd.coerceAtLeast(0)
+                        input.text.replace(minOf(a,b), maxOf(a,b), emoji)
+                        input.requestFocus()
+                    }
+                    chooser.dismiss()
+                }
+            }, dp(60), dp(54))
+        }
+        fun voiceMode() = !useRcs && file == null && input.text.isEmpty()
         fun updateSend() {
-            send.ready(input.isEnabled && (input.text.isNotBlank() || file != null) && (!useRcs || rcs?.registered == true))
+            val recording = voiceMode()
+            photo.visibility = if (recording) View.VISIBLE else View.GONE
+            smile.visibility = if (input.length() == 0 || resources.configuration.screenWidthDp >= 360) View.VISIBLE else View.GONE
+            send.setImageDrawable(glyphDrawable(if (recording) "Voice" else "Send", onAccent, 22))
+            send.contentDescription = if (recording) "Record voice message" else "Send $route"
+            send.ready(input.isEnabled && (recording || input.text.isNotBlank() || file != null) && (!useRcs || rcs?.registered == true))
+            showSuggestions()
         }
         input.doAfterTextChanged { drafts[draftKey] = it.toString(); updateSend() }
         forwardText?.let { text ->
@@ -725,6 +795,17 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         var approved = false
         send.setOnClickListener {
             if (!input.isEnabled) return@setOnClickListener
+            if (voiceMode()) {
+                if (!allowed(Manifest.permission.RECORD_AUDIO)) microphone.launch(Manifest.permission.RECORD_AUDIO)
+                else voice.start { note ->
+                    if (peer == raw && visible) {
+                        attached = raw to note
+                        render()
+                        renderRows?.invoke(shown)
+                    }
+                }
+                return@setOnClickListener
+            }
             if (useRcs) {
                 val body = input.text.toString()
                 if (rcs?.registered != true || address == null || body.isBlank() || !input.isEnabled) return@setOnClickListener
@@ -806,13 +887,24 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 }
             }
         }
-        panel.addView(composer(input,send).apply {
-            if (!useRcs) addView(icon("Plus", "Attach a file by MMS") {
-                if (input.isEnabled) {
-                    pickingFor = raw
-                    runCatching { pickFile.launch(arrayOf("*/*")) }.onFailure { toast("No file picker available") }
-                }
-            }, 0, LinearLayout.LayoutParams(dp(48), dp(48)))
+        input.background = null
+        input.setPadding(dp(if (useRcs) 16 else 0), dp(12), dp(2), dp(12))
+        input.hint = if (useRcs) "RCS message" else if (route == "MMS") "MMS" else "Text message"
+        input.contentDescription = "Write a $route message"
+        val bar = box(false).apply {
+            gravity = Gravity.BOTTOM
+            background = pill(soft, 26)
+            if (!useRcs) addView(icon("Plus", "Attach a file by MMS") { pick("*/*") }, iconSize())
+            addView(input, flex())
+            addView(smile, iconSize())
+            addView(photo, iconSize())
+        }
+        panel.addView(box(false).apply {
+            gravity = Gravity.BOTTOM
+            setPadding(0, dp(6), 0, dp(4))
+            addView(bar, flex().apply { marginEnd = dp(8) })
+            addView(send, iconSize())
         }, size())
+        updateSend()
     }
 }

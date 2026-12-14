@@ -14,6 +14,12 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
   Use **Earlier messages** above the conversation to load older messages.
   Screenshots and screen sharing can include message text. The companion key, advanced SIM settings and carrier code dialogs block capture.
   Tap **Chat options → Show contact names** if names are missing. Allow access to contacts.
+  An **Unread** line marks incoming Android texts you have not opened here since your last outgoing message.
+  This marker stays local. Opening a conversation does not mark it read in another app.
+  Tap a suggested reply to put it in your draft. Edit it or tap **Send**.
+  Tap the smiley in the composer to insert an emoji. Use your keyboard for more emoji.
+  Tap **Check options** under a pending message to review the status or network settings.
+  Android may still send it. Avoid sending a second copy.
   Hold a message and choose an emoji. Review the quoted reply and tap Send. The composer shows the transport.
   Tap **+** to choose another emoji from your keyboard. Tap a badge to change your reaction. Choose your current reaction again to remove it.
   MR Phone displays a badge when a quoted reaction matches one earlier message in the loaded conversation.
@@ -26,6 +32,10 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
   Open **Group details** to name the group on this phone. **Change people** opens a separate conversation.
   Check every number before sending. Group MMS shares recipients’ numbers. Carrier charges may apply.
   In SMS or group MMS, tap **+** beside the composer to attach one file. Tap its name to remove it.
+  Tap the photo icon with an empty SMS or MMS draft to choose an image or video.
+  Tap the waveform to record a voice message. Grant microphone access, then tap again to record.
+  Tap **Stop** within 45 seconds. Preview with **Play**. Choose **Discard** or **Attach**.
+  Leaving the app during recording discards the recording. Tap **Send** separately to send the attachment.
   A file changes an SMS to MMS. The app accepts up to 2 MB. Your carrier can set a lower limit.
   Hold a file to share it. Hold a message to select, copy or forward text. Review the draft before you send.
   Hold a local SMS or MMS and choose **Star message**. Find it under **Search messages → Starred**.

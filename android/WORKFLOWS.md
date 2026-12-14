@@ -13,6 +13,12 @@ These are acceptance steps. They do not certify device or carrier behavior.
 | Open a chat with over 100 messages | Tap Earlier messages. Keep the previous first message in view. |
 | Search for a filename or caption | Filter by Photos, Videos, Audio or Files. Open a matching attachment. |
 | Search for a URL | Choose Links. Find the message by its text. |
+| Open unread Android messages | Check the divider above the first unread message. Reopen the thread and check that the divider clears. |
+| Receive a question | Tap a suggestion. Check that it fills the draft and sends nothing. Type to hide suggestions. |
+| Tap the smiley | Insert an emoji at the cursor. Replace selected text. Close without changing the draft. |
+| Tap the waveform | Deny microphone access, grant it, record, stop, preview and discard. Repeat and attach. Verify the separate send step. |
+| Leave while recording | Check that the microphone turns off. Reopen the conversation and check that no recording was sent. |
+| Check a pending send | Tap Check options. Open network settings and return. Confirm no automatic resend. |
 | Tap a message | Show the sender, date, time and available status. |
 | Hold a message | Reply, react, select text, copy or forward. Check the draft before sending. |
 | Hold a message and choose Select more | Select several messages. Copy or forward their text in time order. |

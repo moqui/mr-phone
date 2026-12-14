@@ -112,6 +112,23 @@ class Glyph(private val symbol: String, tint: Int, private val size: Int) : Draw
             "Back" -> { c.line(20f,12f,4.5f,12f); c.line(10.5f,6f,4.5f,12f,10.5f,18f) }
             "More" -> { c.dot(12f,5f,1.7f); c.dot(12f,12f,1.7f); c.dot(12f,19f,1.7f) }
             "Search" -> { c.drawCircle(10.5f,10.5f,6f,pen); c.line(15f,15f,20f,20f) }
+            "Voice" -> {
+                listOf(2f, 6f, 9f, 5f, 2f).forEachIndexed { i, h ->
+                    val x = 4f + 4f * i
+                    c.line(x, 12f - h, x, 12f + h)
+                }
+            }
+            "Emoji" -> {
+                c.drawCircle(12f,12f,9f,pen)
+                c.drawCircle(9f,10f,.45f,pen)
+                c.drawCircle(15f,10f,.45f,pen)
+                c.drawArc(RectF(7f,7f,17f,17f), 30f,120f,false,pen)
+            }
+            "Photo" -> {
+                c.drawRoundRect(RectF(4f,4f,20f,20f), 3f,3f,pen)
+                c.drawCircle(9f,9f,1f,pen)
+                c.line(5f,17f,10f,12f,13f,15f,16f,12f,20f,16f)
+            }
             "Send" -> {
                 outline.reset()
                 outline.moveTo(4f,11.5f)
@@ -422,7 +439,7 @@ fun PhoneHomeActivity.paintAvatar(view: TextView, name: String) {
 }
 
 /** One message line for the bubble list. */
-data class Bubble @JvmOverloads constructor(val text: String, val mine: Boolean, val sender: String = "", val time: Long = 0, val status: String = "", val reactions: Map<String,String> = emptyMap(), val parts: List<ChatPart> = emptyList(), val record: String = "")
+data class Bubble @JvmOverloads constructor(val text: String, val mine: Boolean, val sender: String = "", val time: Long = 0, val status: String = "", val reactions: Map<String,String> = emptyMap(), val parts: List<ChatPart> = emptyList(), val record: String = "", val unread: Boolean = false)
 
 /**
  * Messages as grouped bubbles. A run of messages from one sender shares tight spacing and narrow inner corners;
@@ -431,6 +448,7 @@ data class Bubble @JvmOverloads constructor(val text: String, val mine: Boolean,
 fun PhoneHomeActivity.bubbles(list: LinearLayout, messages: List<Bubble>, chatName: String,
                               input: EditText? = null, transport: String = "a text reply") {
     val items = withReactions(messages)
+    val boundary = unreadBoundary(items)
     list.removeAllViews()
     val widest = (minOf(resources.displayMetrics.widthPixels, dp(560)) * .78f).toInt()
     val big = dp(20).toFloat()
@@ -438,10 +456,20 @@ fun PhoneHomeActivity.bubbles(list: LinearLayout, messages: List<Bubble>, chatNa
     items.forEachIndexed { i, m ->
         val prev = items.getOrNull(i - 1)
         val next = items.getOrNull(i + 1)
-        val first = prev == null || prev.mine != m.mine || prev.sender != m.sender
-        val last = next == null || next.mine != m.mine || next.sender != m.sender
+        val first = i == boundary || prev == null || prev.mine != m.mine || prev.sender != m.sender
+        val last = i + 1 == boundary || next == null || next.mine != m.mine || next.sender != m.sender
         val side = if (m.mine) Gravity.END else Gravity.START
-        if (first && !m.mine) {
+        if (i == boundary) {
+            list.addView(box(false).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                fun rule() = addView(View(this@bubbles).apply { setBackgroundColor(accent) },
+                    LinearLayout.LayoutParams(0, dp(1), 1f))
+                rule()
+                addView(label("Unread", 12, accent).apply { setPadding(dp(6), dp(8), dp(6), dp(4)) })
+                rule()
+            }, size())
+        }
+        if (first && !m.mine && m.sender.isNotBlank() && m.sender != chatName) {
             list.addView(label(m.sender.ifBlank { chatName }, 13, accent).apply { setPadding(dp(14), dp(6), 0, dp(2)) },
                 LinearLayout.LayoutParams(-2, -2).apply { gravity = side })
         }
@@ -477,7 +505,15 @@ fun PhoneHomeActivity.bubbles(list: LinearLayout, messages: List<Bubble>, chatNa
             m.status.takeIf { m.mine && it.isNotBlank() }
         ).joinToString(", ")
         if ((last || m.status.startsWith("fail", true) || m.status.startsWith("sending", true)) && stamp.isNotEmpty()) {
-            list.addView(label(stamp, 11, muted).apply {
+            val pending = m.mine && m.status.startsWith("Sending", true)
+            val failed = m.mine && m.status.startsWith("Failed", true)
+            list.addView(label(if (pending) "Sending…  Check options" else if (failed) "Failed · Check options" else stamp,
+                if (pending || failed) 13 else 11, if (pending || failed) accent else muted).apply {
+                if (pending || failed) {
+                    minimumHeight = dp(44)
+                    gravity = Gravity.CENTER
+                    setOnClickListener { messageActions(m, input, transport, items) }
+                }
                 setPadding(dp(8), dp(3), dp(8), 0)
             }, LinearLayout.LayoutParams(-2, -2).apply { gravity = side })
         }
