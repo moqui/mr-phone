@@ -104,6 +104,7 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
     private var chatTitle = ""
     private var sending = false
     private var paused = false
+    private var replyField: android.widget.EditText? = null
     private val drafts = mutableMapOf<String, String>()
     private lateinit var panel: LinearLayout
     private lateinit var status: TextView
@@ -120,7 +121,7 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
         show(panel)
         return true
     }
-    private fun guide() = host.open(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/moqui/mr-phone/tree/v0.1.7/companion")))
+    private fun guide() = host.open(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/moqui/mr-phone/tree/v0.1.8/companion")))
     private fun setup(): Unit = with(host) {
         val url = field("https://desktop.example.ts.net").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
         val secret = field("Companion key").apply {
@@ -189,6 +190,7 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
                 setText(drafts[chat].orEmpty())
                 setSelection(length())
             }
+            replyField = input
             val send = sendButton {}
             send.ready(input.text.isNotBlank())
             input.addTextChangedListener(object : android.text.TextWatcher {
@@ -263,7 +265,7 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
         val items = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map {
             Bubble(it.optString("text").ifBlank { "Attachment. Open Google Messages to see it." }, it.optBoolean("mine"))
         }
-        bubbles(list, items, chatTitle)
+        bubbles(list, items, chatTitle, replyField)
         scroll.toEnd()
     }
 }

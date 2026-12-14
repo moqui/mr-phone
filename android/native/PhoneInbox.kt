@@ -182,6 +182,12 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
     }
     private fun options(anchor: View) = with(host) {
         val menu = PopupMenu(this, anchor)
+        if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            menu.menu.add("Show contact names").setOnMenuItemClickListener {
+                requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), 72)
+                true
+            }
+        }
         if (rcs?.linked == true) menu.menu.add("RCS chats").setOnMenuItemClickListener { openRcs(); true }
         if (!localOpen) menu.menu.add("SMS inbox").setOnMenuItemClickListener { returnToTexts(); true }
         menu.menu.add("Settings").setOnMenuItemClickListener { chatSettings(); true }
@@ -293,7 +299,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
             status.visibility = if (status.text.isBlank()) View.GONE else View.VISIBLE
             if (lastUpdate == chat.updated) return@update
             lastUpdate = chat.updated
-            bubbles(list, chat.messages.map { Bubble(it.text, it.mine, it.sender, it.time) }, name)
+            bubbles(list, chat.messages.map { Bubble(it.text, it.mine, it.sender, it.time) }, name, input.takeIf { chat.canReply })
             scroll.toEnd()
         }
         redraw?.invoke()

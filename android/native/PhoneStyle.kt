@@ -416,13 +416,15 @@ fun PhoneHomeActivity.paintAvatar(view: TextView, name: String) {
 }
 
 /** One message line for the bubble list. */
-data class Bubble(val text: String, val mine: Boolean, val sender: String = "", val time: Long = 0, val status: String = "")
+data class Bubble(val text: String, val mine: Boolean, val sender: String = "", val time: Long = 0, val status: String = "", val reactions: Map<String,String> = emptyMap())
 
 /**
  * Messages as grouped bubbles. A run of messages from one sender shares tight spacing and narrow inner corners;
  * the sender name shows at the start of an incoming run in a group, and the time at its end.
  */
-fun PhoneHomeActivity.bubbles(list: LinearLayout, items: List<Bubble>, chatName: String) {
+fun PhoneHomeActivity.bubbles(list: LinearLayout, messages: List<Bubble>, chatName: String,
+                              input: EditText? = null, transport: String = "a text reply") {
+    val items = withReactions(messages)
     list.removeAllViews()
     val widest = (minOf(resources.displayMetrics.widthPixels, dp(560)) * .78f).toInt()
     val big = dp(20).toFloat()
@@ -433,26 +435,39 @@ fun PhoneHomeActivity.bubbles(list: LinearLayout, items: List<Bubble>, chatName:
         val first = prev == null || prev.mine != m.mine || prev.sender != m.sender
         val last = next == null || next.mine != m.mine || next.sender != m.sender
         val side = if (m.mine) Gravity.END else Gravity.START
-        if (first && !m.mine && m.sender.isNotBlank() && m.sender != chatName) {
-            list.addView(label(m.sender, 12, muted).apply { setPadding(dp(14), dp(6), 0, dp(2)) },
+        if (first && !m.mine) {
+            list.addView(label(m.sender.ifBlank { chatName }, 13, accent).apply { setPadding(dp(14), dp(6), 0, dp(2)) },
                 LinearLayout.LayoutParams(-2, -2).apply { gravity = side })
         }
         val corners = if (m.mine) floatArrayOf(big, big, if (first) big else small, if (first) big else small,
             if (last) big else small, if (last) big else small, big, big)
         else floatArrayOf(if (first) big else small, if (first) big else small, big, big, big, big,
             if (last) big else small, if (last) big else small)
-        list.addView(label(m.text, 16, if (m.mine) onAccent else ink).apply {
+        val message = label(m.text, 16, if (m.mine) onAccent else ink).apply {
             setPadding(dp(14), dp(9), dp(14), dp(9))
             maxWidth = widest
             setLineSpacing(dp(2).toFloat(), 1f)
-            setTextIsSelectable(true)
+            isFocusable = true
+            setOnLongClickListener { messageActions(m, input, transport); true }
             background = GradientDrawable().apply { cornerRadii = corners; setColor(if (m.mine) accent else soft) }
-        }, LinearLayout.LayoutParams(-2, -2).apply { gravity = side; topMargin = if (first) dp(10) else dp(2) })
+        }
+        val layout = LinearLayout.LayoutParams(-2, -2).apply { gravity = side; topMargin = if (first) dp(10) else dp(2) }
+        if (m.reactions.isEmpty()) list.addView(message, layout)
+        else {
+            val stack = box().apply { gravity = if (m.mine) Gravity.START else Gravity.END }
+            stack.addView(message, LinearLayout.LayoutParams(-2, -2))
+            stack.addView(label(m.reactions.values.joinToString(" "), 16).apply {
+                contentDescription = m.reactions.entries.joinToString { "${it.key} ${it.value}" }
+                background = pill(soft).apply { setStroke(dp(2), paper) }
+                setPadding(dp(7), dp(3), dp(7), dp(3))
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = -dp(7) })
+            list.addView(stack, layout)
+        }
         val stamp = listOfNotNull(
             if (m.time > 0) android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(m.time)) else null,
             m.status.takeIf { m.mine && it.isNotBlank() }
         ).joinToString(", ")
-        if (last && stamp.isNotEmpty()) {
+        if ((last || m.status.startsWith("fail", true) || m.status.startsWith("sending", true)) && stamp.isNotEmpty()) {
             list.addView(label(stamp, 11, muted).apply {
                 setPadding(dp(8), dp(3), dp(8), 0)
             }, LinearLayout.LayoutParams(-2, -2).apply { gravity = side })

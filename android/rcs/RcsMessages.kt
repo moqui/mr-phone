@@ -95,6 +95,20 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     private var scrollView: ScrollView? = null
 
     private var active = false
+    private var replyField: android.widget.EditText? = null
+    private var contactNames = emptyMap<String, String>()
+    private fun displayName(peer: String) = contactNames[peer] ?: peer.removePrefix("tel:")
+    private fun lookup(peer: String): String {
+        val number = peer.removePrefix("tel:").removePrefix("sip:").substringBefore('@').substringBefore(';')
+        if (!number.matches(Regex("[+]?[0-9]{3,15}"))) return peer
+        return runCatching {
+            val phone = android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI
+            host.contentResolver.query(android.net.Uri.withAppendedPath(phone, android.net.Uri.encode(number)),
+                arrayOf(android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        }.getOrNull() ?: number
+    }
     private var currentContact: String? = null
     private var initialized = false
 
@@ -236,7 +250,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         scrollView = null
         val contact = currentContact
         if (contact != null) {
-            panel.addView(threadBar(contact, { back() }, icon("Refresh", "Refresh") { refreshState() }), size())
+            panel.addView(threadBar(displayName(contact), { back() }, icon("Refresh", "Refresh") { refreshState() }), size())
         } else {
             val lead = icon("Back", "Back to chats") { host.onBackPressedDispatcher.onBackPressed() }
             if (store.configured) {
@@ -271,6 +285,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
 
         if (contact != null) {
             val input = messageField("RCS message")
+            replyField = input
             val send = sendButton {}
             send.ready(false)
             input.doAfterTextChanged { send.ready(!it.isNullOrBlank()) }
@@ -303,6 +318,8 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                 updateNetwork()
                 val st = JSONObject(RcsNative.nativeStatus())
                 val msgs = JSONArray(RcsNative.nativeMessagesJson())
+                val peers = (0 until msgs.length()).map { msgs.getJSONObject(it).optString("contact") }.distinct()
+                val index = peers.associateWith { contactNames[it] ?: lookup(it) }
 
                 val ims = st.optString("ims_config")
                 val rcs = st.optString("rcs_config")
@@ -317,6 +334,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
 
                 host.runOnUiThread {
                     if (!active || !foreground) return@runOnUiThread
+                    contactNames = index
                     main.removeCallbacks(update)
                     if (store.configured || st.optString("config_status") !in listOf("", "error")) main.postDelayed(update, 2500)
                     if (store.configured && listView == null) {
@@ -376,7 +394,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     else -> DateFormat.getDateFormat(host).format(Date(t))
                 }
                 val preview = last.optString("text").let { if (last.optBoolean("mine")) "You: $it" else it }
-                lv.addView(chatRow(peer, preview, time) {
+                lv.addView(chatRow(displayName(peer), preview, time) {
                     currentContact = peer
                     render()
                     refreshState()
@@ -386,7 +404,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
             val items = (0 until msgs.length()).map { msgs.getJSONObject(it) }
                 .filter { it.optString("contact") == contact }
                 .map { Bubble(it.optString("text"), it.optBoolean("mine"), time = it.optLong("time", 0L), status = it.optString("status")) }
-            bubbles(lv, items, contact)
+            bubbles(lv, items, displayName(contact), replyField, "RCS text")
             scrollView?.toEnd()
         }
     }

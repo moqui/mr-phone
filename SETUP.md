@@ -4,7 +4,11 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
 
 - Open **Chats**. Allow SMS access when Android asks. You can keep your default messaging app.
   Tap **Start chat** to choose a contact or enter a number. **Send SMS** uses the default SMS SIM. Carrier charges may apply.
-  SMS history stays in Android. It excludes MMS and Google Messages RCS conversations.
+  Chats reads SMS and MMS from Android. Google Messages RCS history stays in Google Messages.
+  Tap **Chat options → Show contact names** if names are missing. Allow access to contacts.
+  Hold a message and choose an emoji. Review the quoted reply and tap Send. The composer shows the transport.
+  MR Phone puts a badge on a unique matching message. Other apps may show the reaction as text.
+  MMS shows text and attachment labels. Check the recipients before sending a group MMS. Carrier charges may apply.
   If Android restricts SMS access, use **Chat options → Settings** to open Google Messages or set up previews.
 - Open **Keypad** to enter a number. Until you change defaults, **Call** opens your current dialer.
 - Open **Contacts → Show my contacts**. Allow access to Android Contacts.
