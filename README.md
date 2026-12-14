@@ -96,3 +96,28 @@ Replace `phone.apk` with the APK path from the build.
 Reuse the output directory for signing and version checks. Keep `releases.json` local.
 Upload only the APK listed in `SHA256SUMS`, the checksum file and `obtainium.json`.
 Tag the matching source commit with the mobile version prefixed by `v`.
+
+### Fast routing checks
+
+Run these from the component root with GJS. They simulate the device and server. They send no messages.
+
+```sh
+gjs android/checks/mobile.js
+gjs android/checks/services.js
+```
+
+### Launcher packaging for v0.1.2
+
+The published v0.1.2 APK received its adaptive launcher after compilation and before final signing.
+New builds generate these resources directly with [android/launcher](android/launcher).
+
+[The replay tool](android/release-0.1.2/replay.py) documents that one-time step.
+It needs the original build intermediates, which are local build outputs.
+Use Python 3.11+, JDK 21 and the Gradle cache from the build.
+The tool checks the input hashes, verifies the published signature and compares each unsigned payload entry.
+
+```sh
+python3 android/release-0.1.2/replay.py original.apk resources-universal-release-optimize.ap_ \
+    linked-resources-proto-format-universalRelease.ap_ mr-phone-0.1.2-arm64.apk \
+    --tools "$ANDROID_HOME/build-tools/36.0.0"
+```
