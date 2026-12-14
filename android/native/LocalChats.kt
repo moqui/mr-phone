@@ -800,6 +800,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 problem.isNotEmpty() -> "Could not read $problem. Check app permissions."
                 loading -> "Loading messages…"
                 !canReply || selected?.record?.isNotEmpty() == true -> "No message history is available from Android."
+                Telephony.Sms.getDefaultSmsPackage(host) != host.packageName -> "No shared messages here. Android can hide failed messages when another app is the default."
                 else -> "Start the conversation."
             }), size())
             if (rows.size == limit || timeline.size > limit) list.addView(button("Earlier messages") { limit += 100; renderRows?.invoke(shown); load() }, 0, size())

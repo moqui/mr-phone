@@ -64,7 +64,7 @@ It builds on the framework's BasicComms (chat, calls, SMS, SIP, encrypted rooms)
 ## Build from source
 
 The Android app uses the MR Moqui mobile crate. The files in `source/` supply changes to the pinned upstream sources.
-Apply the two patches below. The Android build script applies `source/native.patch` for the phone launcher. Keep the two upstream checkouts side by side.
+Apply the patches below in order. They include the phone launcher and bundled account screens. Keep the two upstream checkouts side by side.
 
 Start in an empty directory with Git, ImageMagick and the [Android build prerequisites](https://github.com/moqui/mr-moqui/blob/79cee8f4e414a0d9d31162d1907aeb7a8da0bf7f/docs/Build-Test.md#android-app).
 
@@ -76,9 +76,11 @@ git -C str0m checkout 5f2183ce7c67117cd1960dfeb11bed11fc188b66
 addons="$PWD/mr-moqui/runtime/components/addon"
 git clone https://github.com/moqui/mr-mantle.git "$addons/mr-mantle"
 git -C "$addons/mr-mantle" checkout 236601f3b962e681cf2f867af2a897d95d62aa78
-git clone --branch v0.1.15 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
+git clone --branch v0.1.18 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
 git -C str0m apply "$addons/mr-phone/source/str0m.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/mr-moqui.patch"
+git -C mr-moqui apply "$addons/mr-phone/source/native.patch"
+git -C mr-moqui apply "$addons/mr-phone/android-release/framework.patch"
 cd "$addons/mr-phone"
 android/build --target aarch64 --apk
 ```

@@ -2704,7 +2704,7 @@ index 2d4ce3e8d..abba25693 100644
  [[package]]
  name = "moqui-mobile"
 -version = "0.1.0"
-+version = "0.1.17"
++version = "0.1.18"
  dependencies = [
   "aes-gcm",
 @@ -6526,8 +6526,10 @@
@@ -2726,7 +2726,7 @@ index f2cc5a347..4dbe4a88f 100644
  [package]
  name = "moqui-mobile"
 -version = "0.1.0"
-+version = "0.1.17"
++version = "0.1.18"
  description = "Mobile app: the client of an MR Moqui server in a Tauri WebView"
  edition = "2021"
 diff --git a/crates/moqui-mobile/README.md b/crates/moqui-mobile/README.md
