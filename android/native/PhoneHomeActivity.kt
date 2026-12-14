@@ -104,9 +104,7 @@ class PhoneHomeActivity : ComponentActivity() {
     }
     fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     /** Show a dialog that refuses obscured touches, with its buttons in the app's color. */
-    fun dialog(builder: AlertDialog.Builder, sensitive: Boolean = false): AlertDialog = ObscuredTouches.show(builder) { dialog ->
-        if (sensitive) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-    }.also { shown ->
+    fun dialog(builder: AlertDialog.Builder): AlertDialog = ObscuredTouches.show(builder).also { shown ->
         shown.getButton(AlertDialog.BUTTON_NEUTRAL)?.takeIf { it.visibility != View.VISIBLE }?.apply {
             text = "Report an issue"
             visibility = View.VISIBLE
@@ -187,6 +185,7 @@ class PhoneHomeActivity : ComponentActivity() {
         PAGES.forEach { name ->
             tabs.addView(nav(name, name == page) { if (name != tab) show(name) }, flex())
         }
+        if (SimRole.held(this)) callAlertNotice()
         when (page) {
             "Keypad" -> keypad()
             "Chats" -> messages.show(body)
@@ -231,6 +230,34 @@ class PhoneHomeActivity : ComponentActivity() {
         if (requestCode in 71..73 && tab == "Chats") messages.resume()
         if (requestCode == 28 || requestCode == 29) show(tab)
     }
+    private fun callAlertNotice() {
+        val manager = getSystemService(android.app.NotificationManager::class.java) ?: return
+        val sdk = android.os.Build.VERSION.SDK_INT
+        val row = when {
+            sdk >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                !getPreferences(0).getBoolean("askedAlerts", false) ->
+                notice("Incoming calls need notification access.", "Allow") {
+                    getPreferences(0).edit().putBoolean("askedAlerts", true).apply()
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 29)
+                }
+            !org.moqui.simdialer.SimCallNotifications.canNotify(this) ->
+                notice("Call notifications are off.", "Settings") {
+                    open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                }
+            org.moqui.simdialer.SimCallNotifications.ringImportance(this) < android.app.NotificationManager.IMPORTANCE_HIGH ->
+                notice("Incoming calls may not appear over other apps.", "Settings") {
+                    open(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, "sim-calls-ring"))
+                }
+            sdk >= 34 && !manager.canUseFullScreenIntent() ->
+                notice("Show incoming calls on the lock screen.", "Settings") {
+                    open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+                }
+            else -> return
+        }
+        body.addView(row, size().apply { bottomMargin = dp(8) })
+    }
+
     private fun directory(contacts: Boolean) {
         if (contacts) body.addView(topBar("Contacts", icon("Add", "Add contact") {
             open(Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI))
@@ -261,16 +288,6 @@ class PhoneHomeActivity : ComponentActivity() {
                 }, if (held) button("App settings") { settings() } else button("Use the keypad") { show("Keypad") },
                 note = "Your carrier, number and messaging app stay the same.")
             return
-        }
-        if (!contacts && android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            body.addView(notice("Get an alert when someone calls.", "Allow") {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 29)
-            }, size().apply { bottomMargin = dp(8) })
-        }
-        if (!contacts && android.os.Build.VERSION.SDK_INT >= 34 && getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent() == false) {
-            body.addView(notice("Show incoming calls on the lock screen.", "Allow") {
-                open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
-            }, size().apply { bottomMargin = dp(8) })
         }
         val query = search(if (contacts) "Search contacts" else "Search calls")
         body.addView(query, size())

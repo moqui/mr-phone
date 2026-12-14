@@ -2704,7 +2704,7 @@ index 2d4ce3e8d..abba25693 100644
  [[package]]
  name = "moqui-mobile"
 -version = "0.1.0"
-+version = "0.1.21"
++version = "0.1.22"
  dependencies = [
   "aes-gcm",
 @@ -6526,8 +6526,10 @@
@@ -2726,7 +2726,7 @@ index f2cc5a347..4dbe4a88f 100644
  [package]
  name = "moqui-mobile"
 -version = "0.1.0"
-+version = "0.1.21"
++version = "0.1.22"
  description = "Mobile app: the client of an MR Moqui server in a Tauri WebView"
  edition = "2021"
 diff --git a/crates/moqui-mobile/README.md b/crates/moqui-mobile/README.md
@@ -8411,10 +8411,10 @@ index 000000000..6af155312
 +    }
 +}
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
-index c6b66f0dc..64349843c 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
-@@ -140,4 +140,9 @@
+@@ -139,6 +139,11 @@
+      * conference, its parts' (`Ana, +18015550142`), else [conference].
       */
      fun who(context: Context, call: Call): String {
 +        // a ring that may be the server's handoff call, with no valid proof: the person decides
@@ -8424,21 +8424,127 @@ index c6b66f0dc..64349843c 100644
 +        }
          val withheld = context.getString(R.string.simdialer_withheld)
          if (conference(call)) {
-@@ -231,4 +236,8 @@
+             val names = parts(call).map { SimCallRules.shown(name(context, it), number(it), withheld) }
+@@ -230,16 +235,23 @@
+         }
          call.registerCallback(callback, main)
          callbacks[call] = callback
 +        // the ladder's step 3 (SimHandoff): the handoff call's keys, and the server's call answered after its proof;
 +        // an emergency call and an emergency callback are never touched
 +        val ringing = SimCallRules.ringing(state(call))
-+        SimHandoff.added(app, call, number(call), ringing, emergencyCallback(call) || emergency(app, call))
++        // Give Telecom a visible answer action before loading optional libraries or querying contacts.
++        if (ringing) alert(app, call, true)
++        try {
++            SimHandoff.added(app, call, number(call), ringing, emergencyCallback(call) || emergency(app, call))
++        } catch (_: Exception) { log("Call handoff unavailable") }
          changed(app)
-         // a call placed here shows its screen at once; a ring shows by its notification's full-screen intent, or here
-@@ -241,4 +250,5 @@
+-        // a call placed here shows its screen at once; a ring shows by its notification's full-screen intent, or here
+-        // when notifications are off
+-        if (!SimCallRules.ringing(state(call)) || !SimCallNotifications.canNotify(app)) SimCallActivity.open(app, false)
++        if (!ringing) SimCallActivity.open(app, false)
+     }
+ 
+     fun removed(context: Context, call: Call) {
+         val app = context.applicationContext
          callbacks.remove(call)?.let { call.unregisterCallback(it) }
          calls.remove(call)
 +        SimHandoff.removed(app, call)
          if (calls.isEmpty()) SimAudio.reset()
          changed(app)
+     }
+@@ -249,9 +261,19 @@
+         for (listener in listeners.toList()) listener()
+     }
+ 
++    private var fallbackCall: Call? = null
++    private fun alert(context: Context, call: Call?, initial: Boolean = false) {
++        val shown = SimCallNotifications.show(context, call, initial)
++        if (call == null || !SimCallRules.ringing(state(call))) fallbackCall = null
++        else if (!shown && fallbackCall !== call) {
++            fallbackCall = call
++            SimCallActivity.open(context, false)
++        }
++    }
++
+     private fun changed(context: Context) {
+         val call = current()
+-        SimCallNotifications.show(context, call)
++        alert(context, call)
+         tell(context, call)
+         for (listener in listeners.toList()) listener()
+     }
+@@ -300,7 +322,14 @@
+ object SimCallNotifications {
+     private const val RING = "sim-calls-ring"
+     private const val ONGOING = "sim-calls"
+-    private const val ID = 7310
++    private const val ONGOING_ID = 7310
++    private const val RING_ID = 7311
++
++    fun ringImportance(context: Context): Int {
++        channels(context)
++        return context.getSystemService(NotificationManager::class.java)
++            ?.getNotificationChannel(RING)?.importance ?: NotificationManager.IMPORTANCE_NONE
++    }
+ 
+     /** Whether the app may post notifications (Android 13+ asks; the channel may be off). */
+     fun canNotify(context: Context): Boolean {
+@@ -333,14 +362,27 @@
+     )
+ 
+     /** The notification of [call], or none without a call. */
+-    fun show(context: Context, call: Call?) {
+-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
++    fun show(context: Context, call: Call?, initial: Boolean): Boolean = try {
++        post(context, call, initial)
++    } catch (_: Exception) {
++        SimCallStore.log("Call notification unavailable")
++        false
++    }
++
++    private fun post(context: Context, call: Call?, initial: Boolean): Boolean {
++        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+         if (call == null || SimCallRules.ended(SimCallStore.state(call))) {
+-            manager.cancel(ID)
+-            return
++            manager.cancel(RING_ID)
++            manager.cancel(ONGOING_ID)
++            return false
+         }
+         channels(context)
+-        val who = SimCallStore.who(context, call)
++        val ringing = SimCallRules.ringing(SimCallStore.state(call))
++        manager.cancel(if (ringing) ONGOING_ID else RING_ID)
++        if (!canNotify(context)) return false
++        if (ringing && manager.getNotificationChannel(RING)?.importance == NotificationManager.IMPORTANCE_NONE) return false
++        val who = if (initial) SimCallRules.shown(call.details?.callerDisplayName, SimCallStore.number(call),
++            context.getString(R.string.simdialer_withheld)) else SimCallStore.who(context, call)
+         val person = Person.Builder().setName(who).setImportant(true).build()
+         val open = activity(context, 1, false)
+         val state = SimCallStore.state(call)
+@@ -351,7 +393,8 @@
+                 .setPriority(NotificationCompat.PRIORITY_MAX)
+                 .setOngoing(true)
+                 .setContentIntent(open)
+-                .setFullScreenIntent(open, true)
++                .setOnlyAlertOnce(true)
++            if (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()) ring.setFullScreenIntent(open, true)
+             if (SimCallStore.emergencyCallback(call)) {
+                 // an emergency callback: Answer only
+                 ring.setContentTitle(who).setContentText(context.getString(R.string.simdialer_emergency_callback))
+@@ -373,10 +416,7 @@
+                 .setContentIntent(open)
+                 .addAction(0, context.getString(R.string.simdialer_end), action(context, 4, SimCallActionReceiver.END))
+         }
+-        try {
+-            manager.notify(ID, builder.build())
+-        } catch (err: Exception) {
+-            SimCallStore.log("The call's notification was not shown: ${err.message}")
+-        }
++        manager.notify(if (ringing) RING_ID else ONGOING_ID, builder.build())
++        return true
+     }
+ }
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/res/values/strings.xml b/crates/tauri-plugin-sim-dialer/android/src/main/res/values/strings.xml
 index 44394a4bd..9229ec8a6 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/res/values/strings.xml
@@ -18569,3 +18675,25 @@ index dcd934482..b3d868c01 100644
 +
  test("a silent recording is not sent: a microphone that gave no sound, or nothing loud enough to be a word", async () => {
      window.moquiDesktop = { speech: device };
+diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
+--- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
++++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
+@@ -204,7 +204,17 @@
+         orientation = LinearLayout.VERTICAL
+         gravity = Gravity.CENTER_HORIZONTAL
+         setBackgroundColor(Color.rgb(18, 24, 33))
+-        setPadding(dp(24), dp(72), dp(24), dp(40))
++        setPadding(dp(24), dp(24), dp(24), dp(40))
++        // A host can supply its own report editor. Keep it off the locked call screen.
++        val activity = this@SimCallActivity
++        if (activity.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == false) {
++            try {
++                val menu = Class.forName("org.moqui.mobile.IssueReport").getMethod("menu", android.app.Activity::class.java)
++                val trigger = menu.invoke(null, activity) as android.widget.Button
++                trigger.setTextColor(Color.WHITE)
++                addView(trigger, LinearLayout.LayoutParams(dp(48), dp(48)).apply { gravity = Gravity.END })
++            } catch (_: ReflectiveOperationException) { setPadding(dp(24), dp(72), dp(24), dp(40)) }
++        } else setPadding(dp(24), dp(72), dp(24), dp(40))
+     }
+ 
+     /**

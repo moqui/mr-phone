@@ -413,7 +413,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         val input = field("Your mobile number").apply { inputType = InputType.TYPE_CLASS_PHONE }
         val sheet = dialog(AlertDialog.Builder(host).setTitle("Confirm your number")
             .setMessage("Use the number for your mobile data SIM. MR Phone sends it with the SIM ID to your carrier for RCS setup.")
-            .setView(input).setNegativeButton("Cancel", null).setPositiveButton("Try again", null), sensitive = true)
+            .setView(input).setNegativeButton("Cancel", null).setPositiveButton("Try again", null))
         sheet.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             if (sub != defaultSubId()) {
                 sheet.dismiss()
@@ -822,7 +822,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                         return@setPositiveButton
                     }
                     provision(defaultSubId(), mccVal, mncVal, subscriber, equipment, number)
-                }, sensitive = true
+                }
         )
     }
 
@@ -834,7 +834,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         }
         val prompt = dialog(AlertDialog.Builder(this).setTitle("Enter carrier code")
-            .setView(input).setNegativeButton("Cancel", null).setPositiveButton("Verify", null), sensitive = true)
+            .setView(input).setNegativeButton("Cancel", null).setPositiveButton("Verify", null))
         codeDialog = prompt
         prompt.setOnDismissListener { codeDialog = null }
         prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
