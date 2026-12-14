@@ -4,9 +4,10 @@
 > [mr-moqui README](https://github.com/moqui/mr-moqui#readme).
 
 One Android app for [MR Moqui](https://github.com/moqui/mr-moqui). Install MR Phone for all three tabs.
+[Set up your server, SIM, Google Messages and JMP](SETUP.md).
 
 - **Chats** lists conversations from connected accounts. Open a chat to add media, voice notes, a contact card or a GIF.
-  When MR Phone handles SMS, the SMS filter searches the latest 200 device threads locally.
+  Use **Text** for the default Android messaging app or a connected number. Open **Device chats** from the filters for SIM history.
   Search 12 local animations by name or mood. Tap Send to send the draft.
   Use **Write in another app** to share new text through the device chooser. The other app controls delivery.
 - **Calls** shows recent and missed calls. Open the dial pad, voicemail or recordings from this tab.
@@ -48,7 +49,7 @@ git -C str0m checkout 5f2183ce7c67117cd1960dfeb11bed11fc188b66
 addons="$PWD/mr-moqui/runtime/components/addon"
 git clone https://github.com/moqui/mr-mantle.git "$addons/mr-mantle"
 git -C "$addons/mr-mantle" checkout 236601f3b962e681cf2f867af2a897d95d62aa78
-git clone --branch v0.1.1 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
+git clone --branch v0.1.2 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
 git -C str0m apply "$addons/mr-phone/source/str0m.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/mr-moqui.patch"
 cd "$addons/mr-phone"

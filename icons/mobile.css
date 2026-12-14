@@ -76,15 +76,15 @@ footer { position: fixed; inset: auto 0 0; justify-content: center; gap: .2rem; 
 footer { padding: .5rem 1rem calc(.5rem + env(safe-area-inset-bottom)); gap: 0; }
 footer a { display: grid; justify-items: center; flex: 1; max-width: 9rem; gap: .2rem; padding: 0; font-size: .79rem; color: var(--hint); }
 footer a[aria-current=page] { background: none; color: var(--blue); font-weight: 700; }
-footer svg, li a:not(.record) svg { width: 1.4rem; height: 1.4rem; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+footer svg, li :is(.call-action, .text-action) svg { width: 1.4rem; height: 1.4rem; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 footer svg { box-sizing: content-box; padding: .3rem 1.25rem; border-radius: 2rem; }
 footer a[aria-current=page] svg { background: var(--active); }
 #compose { display: flex; align-items: center; bottom: calc(5.6rem + env(safe-area-inset-bottom)); }
 #compose.dial::before { content: ""; width: 18px; height: 24px; background: radial-gradient(circle, currentColor 1.65px, transparent 2px) 0 0 / 6px 6px; }
 li { display: flex; align-items: center; }
 li .record { flex: 1; min-width: 0; }
-li a:not(.record) { display: grid; place-items: center; width: 44px; height: 48px; border-radius: 1.2rem; color: var(--blue); }
-li a:not(.record):hover { background: var(--soft); }
+li :is(.call-action, .text-action) { display: grid; place-items: center; width: 44px; height: 48px; border-radius: 1.2rem; color: var(--blue); }
+li :is(.call-action, .text-action):hover { background: var(--soft); }
 .missed .preview, .missed strong { color: #b32037; }
 @media (prefers-color-scheme: dark) { .missed .preview, .missed strong { color: #ffabb4; } }
 #tools, #extras { display: flex; gap: .6rem; flex-wrap: wrap; }
@@ -103,3 +103,17 @@ h1 { text-align: left; font-size: 1.52rem; font-weight: 675; }
 #folders { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 #folders a { flex: none; }
 @media (max-width: 27rem) { #folders a { font-size: .83rem; padding-inline: .6rem; } }
+#newText { min-height: 44px; color: var(--blue); font-weight: 600; }
+#textLine { width: min(94vw, 27rem); color: var(--ink); background: var(--paper); border: 0; border-radius: 1.5rem; padding: 1.3rem; }
+#textLine::backdrop { background: #10182580; }
+#textLine h2 { margin: 0 0 1rem; font-size: 1.3rem; }
+#textLine label { font-size: .86rem; color: var(--hint); }
+#textLine input, #textLine button, #textLine a { display: block; width: 100%; border-radius: .9rem; margin-top: .5rem; padding: .85rem; text-align: center; }
+#textLine input { background: var(--soft); text-align: left; font-size: 1.1rem; }
+#textLine button { font-weight: 600; background: var(--active); color: var(--ink); overflow-wrap: anywhere; }
+#textLine #systemText { background: #315dda; color: white; margin-top: 1rem; }
+#textLine button:disabled { opacity: .65; }
+#textLine p { font-size: .88rem; padding: .55rem; }
+#textLine p:empty { padding: 0; }
+#textLine a { color: var(--blue); }
+#textLine #cancelText { background: var(--soft); }

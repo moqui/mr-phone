@@ -4,10 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="referrer" content="no-referrer">
+    <meta name="moquiSessionToken" content="${ec.web.sessionToken}">
     <title>MR Phone</title>
     <link rel="icon" href="/mr-phone/phone.svg">
-    <link rel="stylesheet" href="/mr-phone/mobile.css?v=101">
-    <script src="/mr-phone/mobile.js?v=101" defer></script>
+    <link rel="stylesheet" href="/mr-phone/mobile.css?v=102">
+    <script src="/mr-phone/mobile.js?v=102" defer></script>
 </head>
 <body>
 <main>
@@ -17,6 +18,7 @@
                 <img id="identity" src="/mr-phone/phone.svg" width="32" height="32" alt="">
             </a>
             <h1>Chats</h1>
+            <button type="button" id="newText">Text</button>
             <button type="button" id="otherApp" hidden aria-label="Write in another app">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                     <circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/>
@@ -45,7 +47,7 @@
         <nav id="folders" aria-label="Filters" hidden></nav>
         <div id="extras" hidden>
             <a id="options" href="/qapps/phone/Settings">Settings</a>
-            <a id="deviceChats" href="/qapps/phone/Settings/Phone" hidden>Phone settings</a>
+            <a id="deviceChats" href="/qapps/phone/Chat" hidden>Device chats</a>
         </div>
         <a id="deepSearch" href="/qapps/phone/Search" hidden>Search messages, photos and files</a>
     </header>
@@ -54,6 +56,17 @@
     <button id="next" hidden>Show more</button>
     <a id="archive" href="#archived" hidden>Archived chats ›</a>
     <a id="compose" href="/qapps/phone/Chat">Start chat</a>
+    <dialog id="textLine" aria-labelledby="lineTitle">
+        <h2 id="lineTitle">New text</h2>
+        <label for="recipient">To</label>
+        <input id="recipient" type="tel" autocomplete="off" placeholder="Phone number" maxlength="40">
+        <button type="button" id="systemText">Default messaging app</button>
+        <p>For RCS, keep Google Messages as your default. Check the message type there before sending.</p>
+        <div id="lines"></div>
+        <p id="lineStatus" role="status"></p>
+        <a href="/qapps/phone/Settings/Chat">Manage connected numbers</a>
+        <button type="button" id="cancelText">Cancel</button>
+    </dialog>
     <dialog id="handoff" aria-labelledby="handoffTitle">
         <h2 id="handoffTitle">Write in another app</h2>
         <p>Choose an app and recipient on your device. The other app handles delivery and privacy.</p>
@@ -63,7 +76,7 @@
             <button type="button" id="chooseApp" disabled>Choose app</button></div>
     </dialog>
     <template id="actions">
-        <a class="text-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 1-2Z"/><path d="M8 9h9M8 13h6"/></svg></a>
+        <button type="button" class="text-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 1-2Z"/><path d="M8 9h9M8 13h6"/></svg></button>
         <a class="call-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h3l2 5-2.5 2a15 15 0 0 0 6.5 6.5l2-2.5 5 2v3c0 1.2-1 2.1-2.2 2C10 20 4 14 3 5.2 2.9 4 3.8 3 5 3Z"/></svg></a>
     </template>
     <footer aria-label="Main navigation" role="navigation">

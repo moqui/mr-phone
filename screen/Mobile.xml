@@ -46,5 +46,37 @@ along with this software (see the LICENSE.md file). If not, see
         ]]></script></actions>
         <default-response type="none"/>
     </transition>
+    <transition name="lines" method="get" read-only="true">
+        <actions><script><![CDATA[
+            const out = ec.service.sync().name('org.moqui.call.SmsServices.find#MyTextNumbers')
+                .requireNewTransaction(true).disableAuthz().call() || {}
+            const jmp = ec.service.sync().name('org.moqui.chat.JmpServices.get#MyJmp').call() || {}
+            const personal = new Set(Array.from(jmp.numberList || []).filter(row => row.jmp).map(row => row.phoneNumber))
+            const lines = Array.from(out.numberList || []).map(row => ({
+                number: row.phoneNumber, label: personal.has(row.phoneNumber) ? 'JMP' : row.description || 'Server number'
+            }))
+            if (ec.message.hasError()) ec.web.sendError(500, 'Could not load connected numbers.')
+            else ec.web.sendJsonResponse({lines})
+        ]]></script></actions>
+        <default-response type="none"/>
+    </transition>
+    <!-- Open the chosen number's room without sending anything. The service checks the user's current grants. -->
+    <transition name="draft" method="post">
+        <actions><script><![CDATA[
+            const p = ec.web.parameters
+            const from = String(p.textFrom || '')
+            const to = String(p.textTo || '')
+            if (!/^\+?\d{1,20}$/.test(to) || !/^\+\d{1,15}$/.test(from)) {
+                ec.web.sendError(400, 'Choose a line and enter a phone number.')
+                return
+            }
+            const out = ec.service.sync().name('org.moqui.call.SmsServices.open#PairRoom')
+                .parameters({toNumber: to, fromNumber: from}).requireNewTransaction(true).disableAuthz().call() || {}
+            if (ec.message.hasError() || !out.chatRoomId || out.ourNumber !== from)
+                ec.web.sendError(400, 'Cannot open this conversation on the selected line.')
+            else ec.web.sendJsonResponse({room: out.chatRoomId})
+        ]]></script></actions>
+        <default-response type="none"/>
+    </transition>
     <widgets><render-mode><text type="html" location="component://mr-phone/screen/Mobile/index.html.fancy" no-boundary-comment="true"/></render-mode></widgets>
 </screen>

@@ -22,15 +22,113 @@
         const clean = String(value || "").replace(/[\s().-]/g, "")
         return /^\+?\d{1,20}$/.test(clean) ? clean : ""
     }
+    const host = window.moquiDesktop
+    const sheet = find("#textLine")
+    const recipient = find("#recipient")
+    const lineStatus = find("#lineStatus")
+    const lines = find("#lines")
+    const system = find("#systemText")
+    let generation = 0
+    function busy(disabled) {
+        recipient.disabled = system.disabled = disabled
+        for (const button of lines.children) button.disabled = disabled
+    }
+    function clearSheet() {
+        generation++
+        recipient.value = lineStatus.textContent = ""
+        lines.replaceChildren()
+        busy(false)
+    }
+    sheet.onclose = clearSheet
+    find("#cancelText").onclick = () => sheet.close()
+    find("#newText").hidden = !chats
+    find("#newText").onclick = () => chooseLine("")
+    system.onclick = () => draft(null)
+    async function chooseLine(number) {
+        clearSheet()
+        const current = generation
+        recipient.value = number
+        sheet.showModal()
+        if (number) system.focus()
+        else recipient.focus()
+        try {
+            // This request never includes the recipient or any device messages.
+            const response = await fetch("/phone/lines", {cache: "no-store", redirect: "error"})
+            if (!response.ok) throw Error()
+            const data = await response.json()
+            if (current !== generation || !sheet.open) return
+            for (const line of data.lines) {
+                const button = node("button", line.label + " · " + line.number)
+                button.type = "button"
+                button.disabled = system.disabled
+                button.onclick = () => draft(line.number)
+                lines.append(button)
+            }
+        } catch {
+            if (current === generation) lineStatus.textContent = "Connected numbers are unavailable."
+        }
+    }
+    async function draft(from) {
+        if (system.disabled || !sheet.open) return
+        const to = numberOf(recipient.value)
+        if (!to) {
+            lineStatus.textContent = "Enter a phone number, including the country code for international texts."
+            recipient.focus()
+            return
+        }
+        const current = generation
+        busy(true)
+        lineStatus.textContent = ""
+        try {
+            if (from === null) {
+                // Android resolves the current default on each tap. Only the number leaves this page.
+                if (window.moquiDesktop?.openExternal) await window.moquiDesktop.openExternal("smsto:" + to)
+                else location.assign("sms:" + to)
+                if (current === generation) sheet.close()
+                return
+            }
+            const response = await fetch("/phone/draft", {method: "POST", redirect: "error",
+                body: new URLSearchParams({textFrom: from, textTo: to,
+                    moquiSessionToken: find('meta[name="moquiSessionToken"]').content})})
+            if (!response.ok) throw Error()
+            const {room} = await response.json()
+            if (!room) throw Error()
+            if (current === generation && sheet.open)
+                location.assign("/qapps/phone/Chat?single=true&inbox=mobile&chatRoomId=" + encodeURIComponent(room))
+        } catch {
+            if (current === generation) lineStatus.textContent = from === null ?
+                "Choose a default SMS app in Android settings and try again." :
+                "Could not open this line. Check your number and connection. Nothing was sent."
+        } finally {
+            if (current === generation) busy(false)
+        }
+    }
+    // The standalone page has no access to the device's private SMS or calls database.
+    function inShell(link, path) {
+        if (!host?.openInShell) return
+        link.onclick = async event => {
+            event.preventDefault()
+            let root = "/qapps/BasicComms"
+            try {
+                const config = await (await fetch("/qapps/clientConfig", {cache: "no-store"})).json()
+                if (config.calls?.appRoot) root = config.calls.appRoot.replace(/\/$/, "")
+            } catch { /* Use the default mount if offline. */ }
+            try { await host.openInShell(root + path) }
+            catch { status.textContent = "Could not open device tools. Sign in again or check the server settings." }
+        }
+    }
+    inShell(find("#deviceChats"), "/Chat")
+    if (calls) inShell(find("#compose"), "/Calls/Dialer")
     function quickActions(li, item, name) {
         const number = numberOf(item.phone)
         if (!number) return
         const buttons = find("#actions").content.cloneNode(true)
         const text = buttons.querySelector(".text-action")
-        text.href = window.moquiDesktop?.sim ? "/qapps/phone/Chat?inbox=mobile&simTo=" + encodeURIComponent(number) : "sms:" + number
+        text.onclick = () => chooseLine(number)
         text.setAttribute("aria-label", "Text " + name)
         const phone = buttons.querySelector(".call-action")
         phone.href = dialer + "?number=" + encodeURIComponent(number)
+        inShell(phone, "/Calls/Dialer?number=" + encodeURIComponent(number))
         phone.setAttribute("aria-label", "Open dialer for " + name)
         li.append(buttons)
     }
@@ -107,7 +205,7 @@
         find("#filter").setAttribute("aria-expanded", String(open))
         find("#deepSearch").hidden = !chats || !open || location.hash === "#sms"
     }
-    find("#deviceChats").hidden = !filters.sms
+    find("#deviceChats").hidden = !chats || !host?.openInShell
     if (contacts) {
         find("#options").href = "/qapps/contacts/People"
         find("#options").textContent = "Groups and import"
@@ -148,6 +246,7 @@
         const link = node(item.partyId || item.room || calls ? "a" : "div", "", "record")
         if (calls) {
             link.href = numberOf(item.phone) ? dialer + "?number=" + encodeURIComponent(numberOf(item.phone)) : "/qapps/phone/Calls/History"
+            if (!item.room && numberOf(item.phone)) inShell(link, "/Calls/Dialer?number=" + encodeURIComponent(numberOf(item.phone)))
             if (item.missed) li.className = "missed"
         }
         if (item.partyId) link.href = "/qapps/contacts/Card?partyId=" + encodeURIComponent(item.partyId)
@@ -281,10 +380,18 @@
     document.addEventListener("visibilitychange", () => {
         if (!document.hidden && !handoff.open && !page) load(0)
     })
-    window.addEventListener("pageshow", () => load(0))
+    window.addEventListener("pageshow", () => {
+        if (chats && location.hash.startsWith("#text=")) {
+            const number = new URLSearchParams(location.hash.slice(1)).get("text")
+            history.replaceState(history.state, "", location.pathname + location.search)
+            chooseLine(numberOf(number))
+        }
+        return load(0)
+    })
     window.addEventListener("pagehide", () => {
         pending?.abort()
         pending = null
+        if (sheet.open) sheet.close()
         if (handoff.open) handoff.close()
         list.replaceChildren()
     })
