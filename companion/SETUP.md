@@ -88,7 +88,7 @@ tailscale serve --https=9443 off
 ## 5. Configure MR Phone on Android
 
 1. Connect the Android phone to the same tailnet.
-2. Tap **Chats → Link desktop**. Enter the private HTTPS URL from `tailscale serve status` (for example, `https://<desktop-node>.<tailnet>.ts.net:9443`).
+2. Tap **Chats → ••• → Desktop companion → Link desktop**. Enter the private HTTPS URL from `tailscale serve status` (for example, `https://<desktop-node>.<tailnet>.ts.net:9443`).
 3. Enter `MR_PHONE_COMPANION_TOKEN` as the bearer token. Never enter `BEEPER_ACCESS_TOKEN` on the phone.
 
 4. Tap **Link**. Choose a conversation. Tap **Refresh** to load replies.

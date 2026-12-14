@@ -9,7 +9,10 @@ One Android app for [MR Moqui](https://github.com/moqui/mr-moqui). Open local ca
 - **Calls** offers the Android default phone role, recent and missed calls, and SIM selection.
 - **Keypad** works without the server. Hold 0 for + and hold Delete to clear.
 - **Contacts** reads your Android phone book after permission. Search names and numbers locally.
-- **Chats** supports an optional [desktop companion](companion/) for existing Google Messages threads.
+- **Chats → Connect Google Messages** shows active notification previews on this phone.
+  Reply inside MR Phone when Google Messages provides a Reply action. No desktop or server is required.
+  Google Messages controls RCS and SMS. Open Google Messages for full history and new recipients.
+- **Chats → ••• → Desktop companion** opens an optional [desktop connection](companion/) for existing Google Messages threads.
   The desktop and phone must be online. Beeper can send SMS when RCS is unavailable.
   Tap **Refresh** to fetch new messages. Linked chats have no background notifications in MR Phone.
 
@@ -59,7 +62,7 @@ git -C str0m checkout 5f2183ce7c67117cd1960dfeb11bed11fc188b66
 addons="$PWD/mr-moqui/runtime/components/addon"
 git clone https://github.com/moqui/mr-mantle.git "$addons/mr-mantle"
 git -C "$addons/mr-mantle" checkout 236601f3b962e681cf2f867af2a897d95d62aa78
-git clone --branch v0.1.3 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
+git clone --branch v0.1.4 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
 git -C str0m apply "$addons/mr-phone/source/str0m.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/mr-moqui.patch"
 cd "$addons/mr-phone"
@@ -114,6 +117,7 @@ Run these from the component root with GJS and Python 3.11+. The simulated check
 ```sh
 gjs android/checks/mobile.js
 gjs android/checks/services.js
+python3 -B android/checks/device_messages.py
 python3 -B -m unittest discover -s companion
 # After assembling a release APK
 python3 android/checks/apk.py phone.apk --tools "$ANDROID_HOME/build-tools/36.0.0"

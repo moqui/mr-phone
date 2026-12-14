@@ -24,6 +24,8 @@ manifest = run("aapt", "dump", "xmltree", args.apk, "AndroidManifest.xml")
 for item in ["org.moqui.simdialer.SimInCallService", "android.telecom.InCallService",
              "android.permission.BIND_INCALL_SERVICE", "android.intent.action.DIAL",
              "android.permission.READ_CONTACTS", "android.permission.CALL_PHONE",
+             "org.moqui.mobile.DeviceMessageListener", "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+             "android.service.notification.NotificationListenerService", "com.google.android.apps.messaging",
              "org.moqui.mobile.MainActivity"]:
     if f'"{item}"' not in manifest:
         raise SystemExit(f"Missing Android component or permission: {item}")

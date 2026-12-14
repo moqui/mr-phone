@@ -166,7 +166,7 @@ class LinkedMessages(private val host: PhoneHomeActivity) {
             panel.addView(label("Google Messages", 21))
             panel.addView(label("Link a computer running Beeper Desktop and the MR Phone companion to read and reply to existing conversations. Keep Google Messages as your default texting app.", 16, muted))
             panel.addView(label("Beeper and the companion can read messages. Google Messages can use SMS when RCS is unavailable.", 15, muted))
-            panel.addView(button("Setup guide") { open(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/moqui/mr-phone/tree/v0.1.3/companion"))) }, size())
+            panel.addView(button("Setup guide") { open(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/moqui/mr-phone/tree/v0.1.4/companion"))) }, size())
             return@with
         }
         status = label("Google Messages · RCS or SMS", 13, muted)

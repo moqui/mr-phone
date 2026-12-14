@@ -39,7 +39,7 @@ class PhoneHomeActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var body: LinearLayout
     private lateinit var tabs: LinearLayout
-    private lateinit var messages: LinkedMessages
+    private lateinit var messages: PhoneInbox
     private var tab = "Calls"
     private var digits = ""
     private var generation = 0
@@ -73,7 +73,9 @@ class PhoneHomeActivity : ComponentActivity() {
         minimumWidth = dp(48)
         minimumHeight = dp(48)
         setTextColor(accent)
-        background = pill(soft)
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf((accent and 0x00ffffff) or 0x26000000), pill(soft), null
+        )
         setPadding(dp(10),dp(6),dp(10),dp(6))
         setOnClickListener { action() }
     }
@@ -97,8 +99,8 @@ class PhoneHomeActivity : ComponentActivity() {
         super.onCreate(saved)
         tab = saved?.getString("tab") ?: "Calls"
         digits = saved?.getString("digits").orEmpty()
-        messages = LinkedMessages(this)
-        body = box()
+        messages = PhoneInbox(this)
+        body = box().apply { gravity = Gravity.TOP }
         tabs = box(false)
         val root = box().apply {
             setBackgroundColor(paper)
@@ -139,13 +141,7 @@ class PhoneHomeActivity : ComponentActivity() {
         body.removeAllViews()
         tabs.removeAllViews()
         listOf("Calls", "Keypad", "Contacts", "Chats").forEach { name ->
-            tabs.addView(button(name) { if (name != tab) show(name) }.apply {
-                textSize = 14f
-                setPadding(0, dp(8), 0, dp(8))
-                background = pill(if (name == page) selected else paper)
-                setTextColor(if (name == page) accent else muted)
-                isSelected = name == page
-            }, flex())
+            tabs.addView(nav(name, name == page) { if (name != tab) show(name) }, flex())
         }
         when (page) {
             "Keypad" -> keypad()
@@ -193,31 +189,28 @@ class PhoneHomeActivity : ComponentActivity() {
         header.addView(label(if (contacts) "Contacts" else "Recent calls", 26), flex())
         if (contacts) header.addView(button("+ Add") { open(Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)) })
         else header.addView(button("Dial") { show("Keypad") })
-        body.addView(header, size())
+        body.addView(header, size().apply { bottomMargin = dp(12) })
         val allowed = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         if (contacts && !allowed) {
-            body.addView(label("Use contacts from this phone", 21))
-            body.addView(label("See names and numbers here. Changes in Android Contacts appear automatically. Your address book stays on this phone.", 16, muted))
-            body.addView(button("Import phone contacts") {
-                val permission = Manifest.permission.READ_CONTACTS
-                if (getPreferences(0).getBoolean("askedContacts", false) && !shouldShowRequestPermissionRationale(permission)) settings()
-                else {
-                    getPreferences(0).edit().putBoolean("askedContacts", true).apply()
-                    requestPermissions(arrayOf(permission), 28)
-                }
-            }, size())
-            body.addView(button("Open MR chats") { server() }, size())
+            welcome(body, "Contacts", "Your phone book",
+                "Find people by name or number. Contacts stay on this phone and update when you edit them.",
+                primary("Import phone contacts") {
+                    val permission = Manifest.permission.READ_CONTACTS
+                    if (getPreferences(0).getBoolean("askedContacts", false) && !shouldShowRequestPermissionRationale(permission)) settings()
+                    else {
+                        getPreferences(0).edit().putBoolean("askedContacts", true).apply()
+                        requestPermissions(arrayOf(permission), 28)
+                    }
+                })
             return
         }
         val held = SimRole.held(this)
         if (!contacts && (!held || SimRole.missing(this).isNotEmpty())) {
-            body.addView(label("Call with your SIM", 22))
-            body.addView(label("Use MR Phone to answer calls and see recent calls. Keep your current carrier and messaging app.", 16, muted))
-            body.addView(button(if (held) "Allow phone permissions" else "Set as default phone") {
-                open(Intent(this, SimRoleActivity::class.java))
-            }, size())
-            if (held) body.addView(button("App settings") { settings() }, size())
-            body.addView(button("Open keypad") { show("Keypad") }, size())
+            welcome(body, "Calls", "Call with your SIM",
+                "Answer calls and see your recent calls here. Your carrier and messaging app stay the same.",
+                primary(if (held) "Allow phone permissions" else "Set as default phone") {
+                    open(Intent(this, SimRoleActivity::class.java))
+                }, if (held) button("App settings") { settings() } else button("Open keypad") { show("Keypad") })
             return
         }
         if (!contacts && android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -350,10 +343,11 @@ class PhoneHomeActivity : ComponentActivity() {
         }
     }
     private fun keypad() {
-        val column = box()
+        val column = box().apply { gravity = Gravity.CENTER }
         val number = field("Phone number").apply {
             gravity = Gravity.CENTER
-            textSize = 27f
+            background = pill(paper)
+            textSize = 30f
             inputType = InputType.TYPE_CLASS_PHONE
             showSoftInputOnFocus = false
             setText(digits)
@@ -363,7 +357,7 @@ class PhoneHomeActivity : ComponentActivity() {
                 org.moqui.simdialer.ObscuredTouches.forCall(window.decorView, SimCalls.isEmergency(this@PhoneHomeActivity, digits))
             }
         }
-        column.addView(number, size())
+        column.addView(number, size().apply { bottomMargin = dp(16) })
         val letters = listOf("", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", "")
         fun insert(key: String) {
             val lo = minOf(number.selectionStart, number.selectionEnd).coerceAtLeast(0)
@@ -375,7 +369,9 @@ class PhoneHomeActivity : ComponentActivity() {
             keys.forEachIndexed { i, key ->
                 val tile = box().apply {
                     gravity = Gravity.CENTER
-                    background = pill(soft, 38)
+                    background = android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf(selected), pill(soft, 38), null
+                    )
                     addView(label(key.toString(), 26).apply { setPadding(0,0,0,0) })
                     val hint = letters[3*r+i]
                     if (hint.isNotEmpty()) addView(label(hint, 11, muted).apply { setPadding(0,0,0,0); letterSpacing = .14f })
@@ -396,7 +392,7 @@ class PhoneHomeActivity : ComponentActivity() {
                 if (number.selectionStart == number.selectionEnd && number.selectionStart > 0) number.text.delete(number.selectionStart-1, number.selectionStart)
                 else insert("")
             }.apply { setOnLongClickListener { number.text.clear(); true } }, flex())
-        }, size())
+        }, size().apply { topMargin = dp(14) })
         body.addView(ScrollView(this).apply { isFillViewport = true; addView(column) }, size(0, 1f))
     }
 }

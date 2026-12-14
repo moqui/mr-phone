@@ -10,7 +10,13 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
   Allow notifications and lock-screen call alerts. Test an incoming and outgoing call before relying on it.
   To switch back, open **Settings → Apps → Default apps → Phone app**.
 - Leave Google Messages as the default **SMS app** for personal RCS.
-  To read and reply to existing conversations inside MR Phone, see [desktop companion setup](companion/).
+  Open **Chats → Connect Google Messages → Continue**. Grant MR Phone notification access in Android.
+  Android grants broad notification access. MR Phone filters for Google Messages and keeps active previews in memory.
+  Keep notifications enabled in Google Messages. Muted or dismissed notifications can disappear from MR Phone.
+  Tap a conversation to reply when a **Send** button appears. The app cannot confirm the delivery method.
+  For full history or a new conversation, open Google Messages.
+  To disconnect, tap **Chats → ••• → Turn off phone previews** and turn off Android notification access.
+- For an optional second method, use **Chats → ••• → Desktop companion** and follow [desktop setup](companion/).
   This requires Beeper Desktop. Both the desktop and companion process can read linked messages.
   Use Google Messages directly if you need to confirm encryption or exclude SMS.
 - Open **Chats → MR chats** for the server features below. For a separate server copy of contacts,

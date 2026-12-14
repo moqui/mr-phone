@@ -11,13 +11,27 @@ index 2ee663672..62f06597d 100644
      namespace = "org.moqui.mobile"
      defaultConfig {
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml b/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
-index 53ef3b974..f08c73fea 100644
+index 53ef3b974..52f785855 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
 +++ b/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
-@@ -151,6 +151,15 @@
+@@ -73,6 +73,7 @@
+          the signing certificates of the app it fills, which Android hides from it too (AppsFilter BLOCKED), so it
+          answered no browser at all. -->
+     <queries>
++        <package android:name="com.google.android.apps.messaging" />
+         <!-- Android 11+ restricts lookup of the user's chosen texting app. -->
+         <intent>
+             <action android:name="android.provider.Telephony.SMS_DELIVER" />
+@@ -151,6 +152,21 @@
          <meta-data
              android:name="android.webkit.WebView.MetricsOptOut"
              android:value="true" />
++        <service android:name=".DeviceMessageListener" android:label="MR Phone · Google Messages"
++            android:exported="false" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
++            <intent-filter>
++                <action android:name="android.service.notification.NotificationListenerService" />
++            </intent-filter>
++        </service>
 +        <activity android:name=".PhoneHomeActivity" android:exported="true"
 +            android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
 +            <intent-filter>
@@ -30,7 +44,7 @@ index 53ef3b974..f08c73fea 100644
          <!-- adjustResize: the keyboard shrinks the window, so a page's input stays above it. MainActivity pads the
              content by the IME insets; below Android 11 the window gets those insets only with adjustResize. -->
          <!-- Every configuration change the activity handles itself: one it did not would make it again, and the app's
-@@ -161,15 +170,11 @@
+@@ -161,15 +177,11 @@
              android:windowSoftInputMode="adjustResize"
              android:label="${activityLabel}"
              android:name=".MainActivity"
