@@ -5,9 +5,9 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.text.InputType
-import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
@@ -90,7 +90,12 @@ private class Companion(private val host: PhoneHomeActivity) {
     }
 }
 
-class LinkedMessages(private val host: PhoneHomeActivity) {
+private const val READY = "From your desktop. Google Messages chooses RCS or SMS."
+private const val ACCEPTED = "Accepted by your desktop"
+private const val UNCONFIRMED = "Send not confirmed. Check Google Messages before you try again."
+
+/** The optional desktop companion: existing Google Messages chats read and sent through the user's own computer. */
+class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: () -> Unit) {
     private val companion = Companion(host)
     private val worker = Executors.newSingleThreadExecutor()
     private var generation = 0
@@ -114,6 +119,7 @@ class LinkedMessages(private val host: PhoneHomeActivity) {
         show(panel)
         return true
     }
+    private fun guide() = host.open(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/moqui/mr-phone/tree/v0.1.5/companion")))
     private fun setup(): Unit = with(host) {
         val url = field("https://desktop.example.ts.net").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
         val secret = field("Companion key").apply {
@@ -122,19 +128,34 @@ class LinkedMessages(private val host: PhoneHomeActivity) {
         }
         val form = box().apply {
             setPadding(dp(18),dp(8),dp(18),dp(8))
-            addView(label("Use your private desktop URL and companion key. Never enter a Google password or Beeper token.", 14, muted))
-            addView(url, size())
+            addView(label("Enter your private desktop address and companion key. Never enter a Google password or Beeper token.", 14, muted).apply { setPadding(0,0,0,dp(8)) })
+            addView(url, size().apply { bottomMargin = dp(8) })
             addView(secret, size())
         }
-        val dialog = ObscuredTouches.show(AlertDialog.Builder(this).setTitle("Link Google Messages")
+        val shown = dialog(AlertDialog.Builder(this).setTitle("Link your desktop")
             .setView(form).setNegativeButton("Cancel", null).setPositiveButton("Link", null))
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             try {
                 companion.save(url.text.toString().trim(), secret.text.toString().trim())
-                dialog.dismiss()
+                shown.dismiss()
                 show(panel)
             } catch (_: Exception) { toast("Check the HTTPS address and companion key.") }
         }
+    }
+    private fun unlink() = with(host) {
+        if (!sending) dialog(AlertDialog.Builder(this).setTitle("Unlink your desktop?")
+            .setMessage("Remove the saved companion key and discard local drafts on this phone.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Unlink") { _, _ ->
+                drafts.clear()
+                runCatching { companion.forget() }
+                show(panel)
+            })
+    }
+    private fun options(anchor: View) = with(host) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add("Setup guide").setOnMenuItemClickListener { guide(); true }
+        if (companion.linked) menu.menu.add("Unlink desktop").setOnMenuItemClickListener { unlink(); true }
+        menu.show()
     }
     fun show(container: LinearLayout): Unit = with(host) {
         paused = false
@@ -142,81 +163,69 @@ class LinkedMessages(private val host: PhoneHomeActivity) {
         panel = container
         panel.removeAllViews()
         val chat = thread
-        val header = box(false)
-        if (chat != null) header.addView(button("Back") { back() })
-        header.addView(label(if (chat == null) "Chats" else chatTitle, 22).apply { maxLines = 2 }, flex())
-        if (companion.linked) header.addView(button("Refresh") { if (!sending) load() })
-        panel.addView(header, size())
-        if (chat == null) {
-            val actions = box(false)
-            actions.addView(button("MR chats") { server() }, flex())
-            actions.addView(button(if (companion.linked) "Unlink" else "Link desktop") {
-                if (!companion.linked) setup()
-                else if (!sending) ObscuredTouches.show(AlertDialog.Builder(this).setTitle("Unlink Google Messages?")
-                    .setMessage("Remove the saved companion key and discard local drafts on this device.")
-                    .setNegativeButton("Cancel", null).setPositiveButton("Unlink") { _, _ ->
-                        drafts.clear()
-                        runCatching { companion.forget() }
-                        show(panel)
-                    })
-            }, flex())
-            panel.addView(actions, size())
+        val refresh = icon("Refresh", "Refresh") { if (!sending) load() }
+        if (chat != null) panel.addView(threadBar(chatTitle, { back() }, refresh), size())
+        else {
+            val more = icon("More", "Desktop options") {}.apply { setOnClickListener { options(it) } }
+            if (companion.linked) chatsTop(panel, true, toPhone, {}, refresh, more)
+            else chatsTop(panel, true, toPhone, {}, more)
         }
         if (!companion.linked) {
-            panel.addView(label("Google Messages", 21))
-            panel.addView(label("Link a computer running Beeper Desktop and the MR Phone companion to read and reply to existing conversations. Keep Google Messages as your default texting app.", 16, muted))
-            panel.addView(label("Beeper and the companion can read messages. Google Messages can use SMS when RCS is unavailable.", 15, muted))
-            panel.addView(button("Setup guide") { open(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/moqui/mr-phone/tree/v0.1.4/companion"))) }, size())
+            welcome(panel, "Desktop", "Use your computer",
+                "Link a computer that runs Beeper Desktop and the MR Phone companion. Then read and reply to your existing Google Messages chats here.",
+                primary("Link desktop") { setup() },
+                button("Setup guide") { guide() },
+                "Beeper and the companion can read your messages. Keep Google Messages as your texting app. It can use SMS when RCS is unavailable.")
             return@with
         }
-        status = label("Google Messages · RCS or SMS", 13, muted)
+        status = caption(READY)
         panel.addView(status, size())
-        list = box()
+        list = box().apply { setPadding(dp(4), 0, dp(4), dp(8)) }
         scroll = ScrollView(this).apply { addView(list) }
         panel.addView(scroll, size(0, 1f))
         if (chat != null) {
-            val input = field("Message").apply {
+            val input = messageField("Message").apply {
                 setText(drafts[chat].orEmpty())
                 setSelection(length())
-                addTextChangedListener(object : android.text.TextWatcher {
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { drafts[chat] = s.toString() }
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun afterTextChanged(s: android.text.Editable?) {}
-                })
             }
-            panel.addView(box(false).apply {
-                addView(input, flex())
-                addView(button("Send") {
-                    val text = input.text.toString()
-                    if (!sending && text.isNotBlank()) {
-                        sending = true
-                        status.text = "Sending…"
-                        val at = ++generation
-                        worker.execute {
-                            val ok = runCatching { companion.request("messages", JSONObject().put("chat", chat).put("text", text)).getBoolean("accepted") }.getOrDefault(false)
-                            runOnUiThread {
-                                sending = false
-                                if (ok && drafts[chat] == text) drafts.remove(chat)
-                                if (isDestroyed) return@runOnUiThread
-                                if (generation != at) {
-                                    toast(if (ok) "Accepted by desktop" else "Send unconfirmed. Check Google Messages before retrying.")
-                                } else if (ok) {
-                                    if (input.text.toString() == text) input.text.clear()
-                                    toast("Accepted by desktop")
-                                    load()
-                                } else status.text = "Send unconfirmed. Check Google Messages before retrying."
-                            }
+            val send = sendButton {}
+            send.ready(input.text.isNotBlank())
+            input.addTextChangedListener(object : android.text.TextWatcher {
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { drafts[chat] = s.toString() }
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { send.ready(!s.isNullOrBlank()) }
+            })
+            send.setOnClickListener {
+                val text = input.text.toString()
+                if (!sending && text.isNotBlank()) {
+                    sending = true
+                    status.text = "Sending…"
+                    val at = ++generation
+                    worker.execute {
+                        val ok = runCatching { companion.request("messages", JSONObject().put("chat", chat).put("text", text)).getBoolean("accepted") }.getOrDefault(false)
+                        runOnUiThread {
+                            sending = false
+                            if (ok && drafts[chat] == text) drafts.remove(chat)
+                            if (isDestroyed) return@runOnUiThread
+                            if (generation != at) {
+                                toast(if (ok) ACCEPTED else UNCONFIRMED)
+                            } else if (ok) {
+                                if (input.text.toString() == text) input.text.clear()
+                                toast(ACCEPTED)
+                                load()
+                            } else status.text = UNCONFIRMED
                         }
                     }
-                })
-            }, size())
+                }
+            }
+            panel.addView(composer(input, send), size())
         }
         load()
     }
     private fun load() {
         val chat = thread
         val at = ++generation
-        status.text = "Updating · RCS or SMS"
+        status.text = "Updating…"
         worker.execute {
             val response = runCatching {
                 if (chat == null) companion.request("chats").getJSONArray("chats")
@@ -225,7 +234,7 @@ class LinkedMessages(private val host: PhoneHomeActivity) {
             host.runOnUiThread {
                 if (at != generation || paused || host.isDestroyed) return@runOnUiThread
                 if (response == null) {
-                    status.text = "Could not update. Check the desktop, key and private connection."
+                    status.text = "Could not update. Check that the desktop is online, the key and the private connection."
                     return@runOnUiThread
                 }
                 render(response, chat)
@@ -234,31 +243,24 @@ class LinkedMessages(private val host: PhoneHomeActivity) {
     }
     private fun render(rows: JSONArray, chat: String?): Unit = with(host) {
         list.removeAllViews()
-        status.text = if (rows.length() == 0) "No conversations or messages found" else "Google Messages · RCS or SMS"
-        for (index in 0 until rows.length()) {
-            val item = rows.optJSONObject(index) ?: continue
-            if (chat == null) {
+        status.text = when {
+            rows.length() > 0 -> READY
+            chat == null -> "No conversations found on the desktop."
+            else -> "No messages found in this chat."
+        }
+        if (chat == null) {
+            for (index in 0 until rows.length()) {
+                val item = rows.optJSONObject(index) ?: continue
                 val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
                 val name = item.optString("title").ifBlank { "Conversation" }
-                list.addView(box().apply {
-                    setPadding(dp(6),dp(8),dp(6),dp(8))
-                    addView(label(name, 17).apply { maxLines = 1 })
-                    addView(label(item.optString("preview"), 14, muted).apply { maxLines = 2 })
-                    setOnClickListener { thread = id; chatTitle = name; show(panel) }
-                }, size())
-            } else {
-                val mine = item.optBoolean("mine")
-                val bubble = label(item.optString("text").ifBlank { "Attachment · open Google Messages" }).apply {
-                    setPadding(dp(15),dp(10),dp(15),dp(10))
-                    background = pill(if (mine) selected else soft, 18)
-                    maxWidth = (resources.displayMetrics.widthPixels * .78f).toInt()
-                }
-                list.addView(bubble, LinearLayout.LayoutParams(-2,-2).apply {
-                    gravity = if (mine) Gravity.END else Gravity.START
-                    bottomMargin = dp(5)
-                })
+                list.addView(chatRow(name, item.optString("preview"), "") { thread = id; chatTitle = name; show(panel) }, size())
             }
+            return@with
         }
-        if (chat != null) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        val items = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map {
+            Bubble(it.optString("text").ifBlank { "Attachment. Open Google Messages to see it." }, it.optBoolean("mine"))
+        }
+        bubbles(list, items, chatTitle)
+        scroll.toEnd()
     }
 }

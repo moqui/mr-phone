@@ -176,6 +176,12 @@ class DeviceMessagesChecks(unittest.TestCase):
         self.assertNotIn("$title", thread_to_string.group(1))
         self.assertNotIn("$key", thread_to_string.group(1))
 
+    def test_hidden_recipient_has_no_reply_action(self) -> None:
+        parse = extract_block(self.source, r"private fun parseNotification.*?\{")
+        self.assertIn("identified = recipient != null", parse)
+        self.assertIn("if (recipient != null) findReplyAction(notification) else null", parse)
+        self.assertIn("canReply = replyAction != null", parse)
+
     def test_no_auto_reply_and_stale_action_protection(self) -> None:
         reply_block = extract_block(self.source, r"fun reply\(key:\s*String,\s*text:\s*String\):\s*Boolean\s*\{")
         self.assertIn("RemoteInput.addResultsToIntent(", reply_block)
@@ -198,6 +204,14 @@ class DeviceMessagesChecks(unittest.TestCase):
         self.assertIn("pendingIntent.isActivity", find_reply)
         self.assertIn("input.allowFreeFormInput", find_reply)
         self.assertIn("SEMANTIC_ACTION_REPLY", find_reply)
+
+    def test_reconnect_on_return(self) -> None:
+        observe = extract_block(self.source, r"fun observe.*?\{")
+        self.assertIn("refreshActive(app)", observe)
+        refresh = extract_block(self.source, r"fun refreshActive.*?\{")
+        self.assertIn("!enabled(context) || !granted(context)", refresh)
+        self.assertIn("requestRebindSafe(", refresh)
+        self.assertIn("syncFromListener(", refresh)
 
     def test_filtering_and_main_thread_observer(self) -> None:
         eligible = extract_block(self.source, r"private fun isEligibleNotification\([^)]*\):\s*Boolean\s*\{")

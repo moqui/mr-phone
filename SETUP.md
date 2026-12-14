@@ -3,9 +3,9 @@
 Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/releases/latest). Keep your working dialer available during testing.
 
 - Open **Keypad** to enter a number. Until you change defaults, **Call** opens your current dialer.
-- Open **Contacts → Import phone contacts**. Allow access to Android Contacts.
+- Open **Contacts → Show my contacts**. Allow access to Android Contacts.
   MR Phone reads names and numbers directly. It does not copy them to your server.
-  Use **+ Add** to save a new Android contact. Tap a name to text, edit the number or open the contact.
+  Use **Add contact** to save a new Android contact. Tap a name to text, edit the number or open the contact.
 - Open **Calls → Set as default phone** to handle carrier calls. Review the Android prompt.
   Allow notifications and lock-screen call alerts. Test an incoming and outgoing call before relying on it.
   To switch back, open **Settings → Apps → Default apps → Phone app**.
@@ -13,10 +13,12 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
   Open **Chats → Connect Google Messages → Continue**. Grant MR Phone notification access in Android.
   Android grants broad notification access. MR Phone filters for Google Messages and keeps active previews in memory.
   Keep notifications enabled in Google Messages. Muted or dismissed notifications can disappear from MR Phone.
+  If Android hides sender details, tap **Open** to read and reply in Google Messages.
+  Reading a message there can clear its notification. MR Phone then removes the preview.
   Tap a conversation to reply when a **Send** button appears. The app cannot confirm the delivery method.
   For full history or a new conversation, open Google Messages.
   To disconnect, tap **Chats → ••• → Turn off phone previews** and turn off Android notification access.
-- For an optional second method, use **Chats → ••• → Desktop companion** and follow [desktop setup](companion/).
+- For an optional second method, use **Chats → Desktop** and follow [desktop setup](companion/).
   This requires Beeper Desktop. Both the desktop and companion process can read linked messages.
   Use Google Messages directly if you need to confirm encryption or exclude SMS.
 - Open **Chats → MR chats** for the server features below. For a separate server copy of contacts,
@@ -31,7 +33,7 @@ The person running the server completes these steps.
 2. Build the patched framework with the `channels` feature for JMP. Install the matching MR Phone and Mantle components.
 3. Load the component's seed-initial data. Assign the account to `MR_PHONE_USERS`.
 4. For SSO, allow `org.moqui.phone:/sso` in the server's redirect URIs.
-5. Sign in and open `/phone`. Check for the **Text** button and the **Chats**, **Calls** and **Contacts** tabs.
+5. Sign in and open `/phone`. Check for the **Text** button and the **Chats**, **Contacts**, **Calls** and **Keypad** tabs.
 6. For JMP, add the JMP number in **System → Voice → Numbers** with its country code. Route it to the user.
    Give the account permission to send from that number. Enable JMP self-service or configure its messaging bridge as administrator.
 

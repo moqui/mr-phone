@@ -1,4 +1,9 @@
 const source = new TextDecoder().decode(imports.gi.GLib.file_get_contents("icons/mobile.js")[1])
+const html = new TextDecoder().decode(imports.gi.GLib.file_get_contents("screen/Mobile/index.html.fancy")[1])
+const nav = html.split("<footer")[1].split("</footer>")[0]
+const tabs = Array.from(nav.matchAll(/<\/svg>([^<]+)<\/a>/g), m => m[1])
+if (tabs.join(",") !== "Chats,Contacts,Calls,Keypad") throw Error("mobile tab order")
+
 async function run(mode) {
   const els = {},
     events = {},
@@ -108,6 +113,13 @@ async function run(mode) {
     source,
   )(doc, win, {}, loc, Params, Controller, fetch)
   await events.pageshow()
+  if (mode === "keypad") {
+    await get("#keypad").onclick({preventDefault() {}})
+    if (opened.length !== 1 || opened[0] !== "/qapps/BasicComms/Calls/Dialer" || external.length)
+      throw Error("wrong keypad route")
+    print("keypad passed")
+    return
+  }
   let rows = get("ol").children
   if (rows.length !== 1)
     throw Error(mode + " row count " + rows.length + " " + get('[role="status"]').textContent)
@@ -155,7 +167,7 @@ async function run(mode) {
 }
 const loop = new imports.gi.GLib.MainLoop(null, false)
 let failed = false
-Promise.all(["texts", "calls", "contacts", "default", "malformed", "unavailable", "jmp", "denied"].map(run))
+Promise.all(["keypad", "texts", "calls", "contacts", "default", "malformed", "unavailable", "jmp", "denied"].map(run))
   .catch((e) => {
     printerr(e, e.stack)
     failed = true

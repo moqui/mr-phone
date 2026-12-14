@@ -118,7 +118,9 @@
         }
     }
     inShell(find("#deviceChats"), "/Chat")
-    if (calls) inShell(find("#compose"), "/Calls/Dialer")
+    const keypad = find("#keypad")
+    if (keypad) inShell(keypad, "/Calls/Dialer")
+    else if (calls) inShell(find("#compose"), "/Calls/Dialer")
     function quickActions(li, item, name) {
         const number = numberOf(item.phone)
         if (!number) return
@@ -180,9 +182,14 @@
         find("#filter").setAttribute("aria-label", "Call settings")
         find("#tools").hidden = false
         find("form").hidden = true
-        find("#compose").href = dialer
-        find("#compose").textContent = "Dial pad"
-        find("#compose").className = "dial"
+        const compose = find("#compose")
+        if (keypad) compose.hidden = true
+        else {
+            // Keep the dialer reachable on cached pages with three tabs.
+            compose.href = dialer
+            compose.textContent = "Dial pad"
+            compose.className = "dial"
+        }
     }
     if (contacts) {
         find("h1").textContent = "Contacts"

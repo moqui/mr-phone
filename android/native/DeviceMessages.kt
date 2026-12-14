@@ -47,6 +47,7 @@ object DeviceMessages {
         val key: String,
         val title: String,
         val messages: List<Message>,
+        val identified: Boolean,
         val canReply: Boolean,
         val updated: Long,
     ) {
@@ -262,9 +263,20 @@ object DeviceMessages {
     }
 
     fun observe(callback: (() -> Unit)?) {
-        synchronized(lock) {
+        val app = synchronized(lock) {
             observer = callback
+            appContext
         }
+        // The first observer can register before enabled() has supplied a context.
+        if (callback != null && app != null) refreshActive(app)
+    }
+
+    /** Reconcile active previews after Android paused or disconnected the listener. */
+    fun refreshActive(context: Context) {
+        if (!enabled(context) || !granted(context)) return
+        val current = synchronized(lock) { listener?.takeUnless { unbindRequested } }
+        if (current == null) requestRebindSafe(context.applicationContext)
+        else syncFromListener(current)
     }
 
     internal fun onListenerConnected(service: DeviceMessageListener) {
@@ -492,9 +504,10 @@ object DeviceMessages {
         val combined = (historicMessages + currentMessages).takeLast(MAX_MESSAGES_PER_THREAD)
         if (combined.isEmpty()) return null
 
-        val title = rawTitle
-            ?: combined.firstOrNull { !it.mine && it.sender.isNotBlank() }?.sender
-            ?: "Conversation"
+        // Android can redact the recipient while leaving the Reply action intact.
+        val recipient = rawTitle
+            ?: currentMessages.firstOrNull { !it.mine && it.sender.isNotBlank() }?.sender
+        val title = recipient ?: "Hidden sender"
 
         val normalizedMessages = if (rawTitle != null) {
             combined
@@ -505,13 +518,14 @@ object DeviceMessages {
         }
 
         val updated = normalizedMessages.maxOfOrNull { it.time }?.takeIf { it > 0L } ?: fallbackTime
-        val replyAction = findReplyAction(notification)
+        val replyAction = if (recipient != null) findReplyAction(notification) else null
         val generation = synchronized(lock) { ++nextGeneration }
 
         val thread = Thread(
             key = key,
             title = title,
             messages = normalizedMessages,
+            identified = recipient != null,
             canReply = replyAction != null,
             updated = updated,
         )
