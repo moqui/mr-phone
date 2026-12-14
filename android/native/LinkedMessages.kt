@@ -5,6 +5,7 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -119,7 +120,7 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
         show(panel)
         return true
     }
-    private fun guide() = host.open(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/moqui/mr-phone/tree/v0.1.5/companion")))
+    private fun guide() = host.open(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/moqui/mr-phone/tree/v0.1.6/companion")))
     private fun setup(): Unit = with(host) {
         val url = field("https://desktop.example.ts.net").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
         val secret = field("Companion key").apply {
@@ -180,8 +181,8 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
         }
         status = caption(READY)
         panel.addView(status, size())
-        list = box().apply { setPadding(dp(4), 0, dp(4), dp(8)) }
-        scroll = ScrollView(this).apply { addView(list) }
+        list = box().apply { gravity = if (chat == null) Gravity.TOP else Gravity.BOTTOM; setPadding(dp(4), 0, dp(4), dp(8)) }
+        scroll = ScrollView(this).apply { isFillViewport = true; addView(list) }
         panel.addView(scroll, size(0, 1f))
         if (chat != null) {
             val input = messageField("Message").apply {
@@ -243,11 +244,13 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
     }
     private fun render(rows: JSONArray, chat: String?): Unit = with(host) {
         list.removeAllViews()
-        status.text = when {
-            rows.length() > 0 -> READY
-            chat == null -> "No conversations found on the desktop."
-            else -> "No messages found in this chat."
+        status.text = READY
+        if (rows.length() == 0) {
+            list.gravity = Gravity.CENTER
+            list.addView(empty(if (chat == null) "No conversations found on the desktop." else "No messages found in this chat."), size())
+            return@with
         }
+        list.gravity = if (chat == null) Gravity.TOP else Gravity.BOTTOM
         if (chat == null) {
             for (index in 0 until rows.length()) {
                 val item = rows.optJSONObject(index) ?: continue

@@ -2,7 +2,6 @@ package org.moqui.mobile
 
 import android.app.AlertDialog
 import android.content.Context
-import android.graphics.Typeface
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.telephony.SubscriptionManager
@@ -13,7 +12,9 @@ import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import androidx.core.widget.doAfterTextChanged
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
@@ -166,6 +167,14 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         }
     }
 
+    override fun compose(number: String) {
+        if (!linked || !active) return
+        val normalized = android.telephony.PhoneNumberUtils.formatNumberToE164(number, org.moqui.simsms.SimSms.countryOf(host, null).uppercase()) ?: number
+        currentContact = "tel:$normalized"
+        render()
+        refreshState()
+    }
+
     override fun resume() {
         foreground = true
         if (active) refreshState()
@@ -213,30 +222,31 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         "" to ""
     }
 
+    private fun options(anchor: View) = with(host) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add("Refresh").setOnMenuItemClickListener { refreshState(); true }
+        menu.menu.add("Reset carrier RCS").setOnMenuItemClickListener { resetDialog(); true }
+        menu.show()
+    }
+
     private fun render(): Unit = with(host) {
         panel.removeAllViews()
         listView = null
         lastMessages = null
         scrollView = null
-        val top = box(false)
         val contact = currentContact
         if (contact != null) {
-            top.addView(button("Back") { back() })
-            top.addView(label(contact, 20).apply { maxLines = 1 }, flex())
-            top.addView(button("Refresh") { refreshState() })
+            panel.addView(threadBar(contact, { back() }, icon("Refresh", "Refresh") { refreshState() }), size())
         } else {
-            top.addView(icon("Back", "Back to chats") { host.onBackPressedDispatcher.onBackPressed() })
-            top.addView(label("RCS", 22), flex())
+            val lead = icon("Back", "Back to chats") { host.onBackPressedDispatcher.onBackPressed() }
             if (store.configured) {
-                top.addView(button("New") { newChatDialog() })
-                top.addView(button("Refresh") { refreshState() })
-                top.addView(button("Reset") { resetDialog() })
-            }
+                val more = icon("More", "RCS options") {}.apply { setOnClickListener { options(it) } }
+                panel.addView(topBar("Carrier RCS", icon("Plus", "New RCS chat") { newChatDialog() }, more, lead = lead), size())
+            } else panel.addView(topBar("Carrier RCS", lead = lead), size())
         }
-        panel.addView(top, size().apply { bottomMargin = dp(8) })
 
         if (!store.configured) {
-            statusView = label("Carrier setup is experimental", 14, muted)
+            statusView = caption("Carrier setup is experimental")
             panel.addView(statusView, size())
             welcome(
                 panel,
@@ -249,26 +259,28 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
             return@with
         }
 
-        val sv = label("Checking RCS status…", 13, muted)
+        val sv = caption("Checking RCS status…")
         statusView = sv
         panel.addView(sv, size())
 
-        val lv = box()
+        val lv = box().apply {
+            gravity = if (contact == null) Gravity.TOP else Gravity.BOTTOM
+            setPadding(dp(4), 0, dp(4), dp(8))
+        }
         listView = lv
-        val sc = ScrollView(this).apply { addView(lv) }
+        val sc = ScrollView(this).apply { isFillViewport = true; addView(lv) }
         scrollView = sc
         panel.addView(sc, size(0, 1f))
 
         if (contact != null) {
-            val composer = box(false)
-            val input = field("RCS message").apply {
-                setSingleLine(false)
-                maxLines = 4
-            }
+            val input = messageField("RCS message")
+            val send = sendButton {}
+            send.ready(false)
+            input.doAfterTextChanged { send.ready(!it.isNullOrBlank()) }
             var isSending = false
-            val send = primary("Send") {
+            send.setOnClickListener {
                 val text = input.text.toString().trim()
-                if (isSending || text.isEmpty()) return@primary
+                if (isSending || text.isEmpty()) return@setOnClickListener
                 isSending = true
                 worker.execute {
                     val res = JSONObject(RcsNative.nativeSendMessage(contact, text))
@@ -283,9 +295,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     }
                 }
             }
-            composer.addView(input, flex().apply { rightMargin = dp(6) })
-            composer.addView(send)
-            panel.addView(composer, size().apply { topMargin = dp(6) })
+            panel.addView(composer(input, send), size())
         }
     }
 
@@ -351,53 +361,31 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                 grouped[m.optString("contact")] = m
             }
             if (grouped.isEmpty()) {
-                lv.addView(label("No RCS messages yet. Tap New to start a chat.", 15, muted), size())
+                lv.gravity = Gravity.CENTER
+                lv.addView(empty("No RCS chats yet. Use New RCS chat at the top to start one."), size())
                 return@with
             }
+            lv.gravity = Gravity.TOP
             for ((peer, last) in grouped.entries.reversed()) {
-                val row = box(false).apply {
-                    setPadding(dp(4), dp(12), dp(4), dp(12))
-                    isFocusable = true
-                    setOnClickListener {
-                        currentContact = peer
-                        render()
-                        refreshState()
-                    }
+                val t = last.optLong("time", 0L)
+                val time = when {
+                    t <= 0 -> ""
+                    android.text.format.DateUtils.isToday(t) -> DateFormat.getTimeFormat(host).format(Date(t))
+                    else -> DateFormat.getDateFormat(host).format(Date(t))
                 }
-                row.addView(avatar(peer), LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(6) })
-                val copy = box()
-                copy.addView(label(peer, 17).apply { setSingleLine(); typeface = Typeface.DEFAULT_BOLD }, size())
-                copy.addView(label(last.optString("text"), 15, muted).apply { maxLines = 2 }, size())
-                row.addView(copy, flex())
-                lv.addView(row, size())
+                val preview = last.optString("text").let { if (last.optBoolean("mine")) "You: $it" else it }
+                lv.addView(chatRow(peer, preview, time) {
+                    currentContact = peer
+                    render()
+                    refreshState()
+                }, size())
             }
         } else {
-            for (i in 0 until msgs.length()) {
-                val m = msgs.getJSONObject(i)
-                if (m.optString("contact") != contact) continue
-                val mine = m.optBoolean("mine")
-                val align = if (mine) Gravity.END else Gravity.START
-                val bubble = box().apply {
-                    background = pill(if (mine) selected else soft, 20)
-                    setPadding(dp(10), dp(5), dp(10), dp(5))
-                    addView(label(m.optString("text"), 16).apply { maxWidth = (resources.displayMetrics.widthPixels * .72f).toInt() })
-                    val meta = buildString {
-                        val t = m.optLong("time", 0L)
-                        if (t > 0) append(DateFormat.getTimeFormat(host).format(Date(t)))
-                        val s = m.optString("status")
-                        if (mine && s.isNotBlank()) {
-                            if (isNotEmpty()) append(" · ")
-                            append(s)
-                        }
-                    }
-                    if (meta.isNotBlank()) addView(label(meta, 11, muted))
-                }
-                lv.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
-                    gravity = align
-                    bottomMargin = dp(8)
-                })
-            }
-            scrollView?.post { scrollView?.fullScroll(View.FOCUS_DOWN) }
+            val items = (0 until msgs.length()).map { msgs.getJSONObject(it) }
+                .filter { it.optString("contact") == contact }
+                .map { Bubble(it.optString("text"), it.optBoolean("mine"), time = it.optLong("time", 0L), status = it.optString("status")) }
+            bubbles(lv, items, contact)
+            scrollView?.toEnd()
         }
     }
 

@@ -1,0 +1,324 @@
+package org.moqui.mobile
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.Telephony
+import android.telephony.PhoneNumberUtils
+import android.telephony.SubscriptionManager
+import android.text.format.DateUtils
+import android.view.*
+import android.widget.*
+import androidx.core.widget.doAfterTextChanged
+import org.moqui.simsms.SimSms
+import org.moqui.simsms.SimRole
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.Executors
+
+/** A foreground view of the Android SMS store. No server, local copy or notification access. */
+class LocalChats(private val host: PhoneHomeActivity, private val options: (View) -> Unit,
+                 private val carrier: ((String?) -> Unit)?) {
+    private data class Person(val name: String, val number: String)
+    private data class Row(val id: Long, val number: String, val text: String, val time: Long, val type: Int)
+    private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var panel: LinearLayout
+    private var people = emptyList<Person>()
+    private var names = emptyMap<String, String>()
+    private var threads = emptyList<Row>()
+    private var peer: String? = null
+    private var picking = false
+    private var visible = false
+    private var observing = false
+    private var generation = 0
+    private var limit = 100
+    private var query = ""
+    private val searchUpdate = Runnable { if (visible && !picking && peer == null) load() }
+    private val drafts = mutableMapOf<String, String>()
+    private var renderRows: ((List<Row>) -> Unit)? = null
+    private val update = Runnable { if (visible) load() }
+    private val observer = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            main.removeCallbacks(update)
+            main.postDelayed(update, 180)
+        }
+    }
+    private fun allowed(permission: String) = host.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    private fun number(raw: String): String? {
+        if (!raw.matches(Regex("[+0-9 ().-]+"))) return null
+        return PhoneNumberUtils.stripSeparators(raw).takeIf { it.matches(Regex("[+]?[0-9]{3,15}")) }
+    }
+    private val country by lazy { runCatching { SimSms.countryOf(host, null).uppercase() }.getOrDefault("") }
+    private val normalized = mutableMapOf<String,String>()
+    private fun key(raw: String): String {
+        val clean = number(raw) ?: return raw
+        return synchronized(normalized) {
+            normalized.getOrPut(clean) { PhoneNumberUtils.formatNumberToE164(clean, country) ?: clean }
+        }
+    }
+    private fun name(raw: String) = names[key(raw)] ?: raw
+    private fun readPeople(): List<Person> {
+        if (!allowed(Manifest.permission.READ_CONTACTS)) return emptyList()
+        val result = mutableListOf<Person>()
+        host.contentResolver.query(Phone.CONTENT_URI, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER),
+            null, null, Phone.SORT_KEY_PRIMARY + " ASC")?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val address = number(cursor.getString(1).orEmpty()) ?: continue
+                result.add(Person(cursor.getString(0).orEmpty().ifBlank { address }, address))
+            }
+        }
+        return result.distinctBy { it.number }
+    }
+
+    fun show(container: LinearLayout, number: String? = null) {
+        panel = container
+        peer = number
+        picking = false
+        query = ""
+        limit = 100
+        renderRows = null
+        host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        resume()
+    }
+    fun pause() {
+        visible = false
+        generation++
+        main.removeCallbacks(update)
+        main.removeCallbacks(searchUpdate)
+        if (observing) host.contentResolver.unregisterContentObserver(observer)
+        observing = false
+    }
+    fun leave() {
+        pause()
+        renderRows = null
+        peer = null
+        picking = false
+        people = emptyList()
+        names = emptyMap()
+        threads = emptyList()
+        host.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+    fun close() { leave(); worker.shutdownNow(); drafts.clear() }
+    fun back(): Boolean {
+        if (peer == null && !picking) return false
+        peer = null
+        picking = false
+        query = ""
+        limit = 100
+        renderRows = null
+        resume()
+        return true
+    }
+    fun resume() {
+        visible = true
+        if (!allowed(Manifest.permission.READ_SMS)) {
+            renderRows = null
+            panel.removeAllViews()
+            with(host) {
+                panel.addView(topBar("Chats", icon("More", "Chat options") {}.apply { setOnClickListener { options(it) } }), size())
+                val blocked = getPreferences(0).getBoolean("askedSms", false) && !shouldShowRequestPermissionRationale(Manifest.permission.READ_SMS)
+                welcome(panel, "Chats", "Your messages", "Read texts from this phone. Your default messaging app stays the same.",
+                    primary(if (blocked) "Allow SMS in Settings" else "Show messages") {
+                        if (blocked) settings() else {
+                            getPreferences(0).edit().putBoolean("askedSms", true).apply()
+                            requestPermissions(arrayOf(Manifest.permission.READ_SMS), 71)
+                        }
+                    }, carrier?.let { button("Carrier RCS") { it(peer) } })
+            }
+            return
+        }
+        if (!observing) {
+            host.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
+            observing = true
+        }
+        if (renderRows == null) render()
+        load()
+    }
+    private fun render() {
+        panel.removeAllViews()
+        val target = peer
+        if (target == null) inbox() else thread(target)
+    }
+    private fun load() {
+        if (!visible || !allowed(Manifest.permission.READ_SMS)) return
+        val ticket = ++generation
+        val target = peer
+        val count = limit
+        val term = if (!picking && target == null) query.trim() else ""
+        val known = threads
+        worker.execute {
+            val contacts = runCatching { readPeople() }.getOrDefault(emptyList())
+            val index = contacts.associate { key(it.number) to it.name }
+            val result = runCatching {
+                val rows = mutableListOf<Row>()
+                val seen = mutableSetOf<Long>()
+                val thread = target?.let { t -> known.find { key(it.number) == key(t) }?.id }
+                val filter = when {
+                    term.isNotEmpty() -> " AND (instr(lower(body),lower(?)) > 0 OR instr(address,?) > 0)"
+                    target == null -> ""
+                    thread != null -> " AND thread_id = ?"
+                    else -> " AND (address = ? OR PHONE_NUMBERS_EQUAL(address, ?))"
+                }
+                val args = if (term.isNotEmpty()) arrayOf(term, term) else target?.let { if (thread == null) arrayOf(it, it) else arrayOf(thread.toString()) }
+                host.contentResolver.query(Telephony.Sms.CONTENT_URI,
+                    arrayOf("thread_id", "address", "body", "date", "type"),
+                    "type IN (1,2,4,5,6)$filter", args, "date DESC, _id DESC")?.use { c ->
+                    while (rows.size < count && c.moveToNext()) {
+                        val raw = c.getString(1)?.trim().orEmpty()
+                        if (raw.isEmpty() || (target == null && !seen.add(c.getLong(0)))) continue
+                        if (target != null && key(raw) != key(target)) continue
+                        rows.add(Row(c.getLong(0), raw, c.getString(2).orEmpty(), c.getLong(3), c.getInt(4)))
+                    }
+                } ?: error("SMS provider unavailable")
+                rows
+            }
+            host.runOnUiThread {
+                if (!visible || generation != ticket) return@runOnUiThread
+                people = contacts
+                names = index
+                result.onSuccess {
+                    if (target == null && term.isEmpty()) threads = it
+                    renderRows?.invoke(if (term.isEmpty()) it else (it + threads).distinctBy { row -> row.id })
+                }.onFailure { host.toast("Cannot read SMS. Check permissions in Settings.") }
+            }
+        }
+    }
+    private fun inbox(): Unit = with(host) {
+        val search = search(if (picking) "Name or phone number" else "Search messages")
+        if (picking) panel.addView(topBar("New chat", lead = icon("Back", "Back to chats") { back() }), size())
+        else panel.addView(topBar("Chats", icon("More", "Chat options") {}.apply { setOnClickListener { options(it) } }), size())
+        panel.addView(search, size())
+        val list = box()
+        panel.addView(ScrollView(this).apply { addView(list) }, size(0, 1f))
+        fun openThread(raw: String) {
+            peer = raw
+            picking = false
+            limit = 100
+            query = ""
+            render()
+            load()
+        }
+        if (!picking) panel.addView(primary("Start chat") {
+            picking = true
+            query = ""
+            render()
+            load()
+        }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END; setMargins(dp(8),dp(4),dp(12),dp(8)) })
+        renderRows = { rows ->
+            list.removeAllViews()
+            val q = query.trim()
+            val typed = number(q)
+            if (typed != null && picking) list.addView(chatRow(typed, "Send a text", "") { openThread(typed) }, size())
+            if (picking && !allowed(Manifest.permission.READ_CONTACTS)) {
+                list.addView(button("Show contacts") { requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 72) }, size())
+            }
+            if (!picking) for (row in rows) {
+                val title = name(row.number)
+                if (!title.contains(q, true) && !row.number.contains(q) && !row.text.contains(q, true)) continue
+                val time = DateUtils.formatDateTime(this, row.time, if (DateUtils.isToday(row.time))
+                    DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
+                val prefix = when (row.type) { 1 -> ""; 5 -> "Failed · "; else -> "You: " }
+                list.addView(chatRow(title, prefix + row.text, time) { openThread(row.number) }, size())
+            }
+            if (picking || q.isNotEmpty()) {
+                people.asSequence().filter { it.name.contains(q, true) || it.number.contains(q) }.take(80).forEach { p ->
+                    list.addView(chatRow(p.name, p.number, "") { openThread(p.number) }, size())
+                }
+            }
+            if (list.childCount == 0) list.addView(caption(if (q.isNotEmpty()) "No matches" else if (picking) "Enter a phone number" else "No texts yet"), size())
+            if (!picking && rows.size == limit) list.addView(button("Older chats") { limit += 100; load() }, size())
+        }
+        search.doAfterTextChanged {
+            query = it.toString()
+            main.removeCallbacks(searchUpdate)
+            renderRows?.invoke(threads)
+            if (!picking) main.postDelayed(searchUpdate, 200)
+        }
+        search.setText(query)
+        renderRows?.invoke(threads)
+    }
+
+    private fun thread(raw: String): Unit = with(host) {
+        val address = number(raw)
+        val title = name(raw)
+        val actions = if (carrier != null && address != null) arrayOf<View>(button("RCS") { carrier.invoke(address) }) else emptyArray()
+        panel.addView(threadBar(title, { back() }, *actions), size())
+        panel.addView(caption(if (title == raw) "SMS" else "$raw · SMS"), size())
+        val list = box()
+        val scroll = ScrollView(this).apply { isFillViewport = true; list.gravity = Gravity.BOTTOM; addView(list) }
+        panel.addView(scroll, size(0,1f))
+        val status = caption("").apply { visibility = View.GONE }
+        panel.addView(status, size())
+        var first = true
+        renderRows = { rows ->
+            val bottom = scroll.scrollY + scroll.height >= list.height - dp(64)
+            val old = list.height
+            val y = scroll.scrollY
+            list.removeAllViews()
+            bubbles(list, rows.asReversed().map {
+                Bubble(it.text, it.type != 1, raw, it.time, when (it.type) { 5 -> "Failed"; 4,6 -> "Sending…"; else -> "" })
+            }, title)
+            if (rows.size == limit) list.addView(button("Earlier messages") { limit += 100; load() }, 0, size())
+            if (first || bottom) scroll.toEnd() else scroll.post { scroll.scrollTo(0, y + list.height - old) }
+            first = false
+        }
+        if (address == null) {
+            status.visibility = View.VISIBLE
+            status.text = "This sender cannot receive replies."
+            return@with
+        }
+        val input = messageField("Text message · SMS")
+        val send = sendButton {}
+        send.contentDescription = "Send SMS"
+        input.doAfterTextChanged { drafts[raw] = it.toString(); send.ready(!it.isNullOrBlank()) }
+        input.setText(drafts[raw].orEmpty())
+        send.setOnClickListener {
+            if (!allowed(Manifest.permission.SEND_SMS)) {
+                requestPermissions(arrayOf(Manifest.permission.SEND_SMS), 73)
+                toast("After granting permission, tap Send again.")
+                return@setOnClickListener
+            }
+            val text = input.text.toString()
+            if (text.isBlank()) return@setOnClickListener
+            val sub = SubscriptionManager.getDefaultSmsSubscriptionId()
+            if (!SubscriptionManager.isValidSubscriptionId(sub)) {
+                toast("Choose a default SIM for SMS in Android settings.")
+                return@setOnClickListener
+            }
+            send.ready(false)
+            input.isEnabled = false
+            status.visibility = View.VISIBLE
+            status.text = "Sending SMS…"
+            worker.execute {
+                val sent = runCatching {
+                    if (SimRole.held(host)) {
+                        val args = JSONObject().put("tag", UUID.randomUUID().toString()).put("subId", sub)
+                            .put("number", address).put("text", text)
+                        check(!JSONObject(SimSms.call(host, "sendText", args.toString())).has("error"))
+                    } else {
+                        val manager = SimSms.smsManager(host, sub)
+                        val parts = manager.divideMessage(text)
+                        manager.sendMultipartTextMessage(address, null, parts, null, null)
+                    }
+                }.isSuccess
+                runOnUiThread {
+                    input.isEnabled = true
+                    if (sent) {
+                        if (drafts[raw] == text) drafts.remove(raw)
+                        input.text.clear()
+                        status.text = "Submitted to SIM"
+                        if (visible) load()
+                    } else {
+                        status.text = "Could not send SMS"
+                        send.ready(true)
+                    }
+                }
+            }
+        }
+        panel.addView(composer(input,send), size())
+    }
+}

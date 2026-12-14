@@ -121,7 +121,12 @@ class PhoneHomeActivity : ComponentActivity() {
         digits = saved?.getString("digits").orEmpty()
         messages = PhoneInbox(this)
         body = box().apply { gravity = Gravity.TOP }
-        tabs = box(false).apply { setBackgroundColor(bar) }
+        // A hairline above the tab bar separates it from the page without a shadow.
+        tabs = box(false).apply {
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                android.graphics.drawable.ColorDrawable(line),
+                android.graphics.drawable.InsetDrawable(android.graphics.drawable.ColorDrawable(bar), 0, 1, 0, 0)))
+        }
         val root = box().apply {
             setBackgroundColor(paper)
             addView(body, size(0, 1f))
@@ -209,6 +214,7 @@ class PhoneHomeActivity : ComponentActivity() {
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode in 71..73 && tab == "Chats") messages.resume()
         if (requestCode == 28 || requestCode == 29) show(tab)
     }
     private fun directory(contacts: Boolean) {
@@ -254,8 +260,8 @@ class PhoneHomeActivity : ComponentActivity() {
         }
         val query = search(if (contacts) "Search contacts" else "Search calls")
         body.addView(query, size())
-        val status = label("Loading…", 13, muted).apply { setPadding(dp(12), dp(8), dp(12), dp(4)) }
-        val filters = box(false)
+        val status = label("Loading…", 13, muted).apply { gravity = Gravity.CENTER; setPadding(dp(12), dp(10), dp(12), dp(4)) }
+        val filters = box(false).apply { gravity = Gravity.CENTER }
         body.addView(if (contacts) status else filters, size())
         val list = ListView(this).apply {
             divider = null
@@ -267,7 +273,7 @@ class PhoneHomeActivity : ComponentActivity() {
         val none = empty(if (contacts) "Loading contacts…" else "Loading calls…")
         body.addView(FrameLayout(this).apply {
             addView(list, FrameLayout.LayoutParams(-1, -1))
-            addView(none, FrameLayout.LayoutParams(-1, -2))
+            addView(none, FrameLayout.LayoutParams(-1, -1))
         }, size(0, 1f))
         list.emptyView = none
         val at = generation
@@ -329,7 +335,7 @@ class PhoneHomeActivity : ComponentActivity() {
                     filters.addView(chipRow(
                         chip("All", !missed) { if (missed) { missed = false; chips(); filter() } },
                         chip("Missed", missed) { if (!missed) { missed = true; chips(); filter() } }
-                    ).apply { setPadding(dp(4), dp(10), 0, dp(4)) })
+                    ).apply { setPadding(0, dp(12), 0, dp(4)) }, size())
                 }
                 if (!contacts) chips()
                 query.doAfterTextChanged { filter() }
@@ -372,9 +378,8 @@ class PhoneHomeActivity : ComponentActivity() {
         })
     }
     fun textNumber(number: String) {
-        val target = Telephony.Sms.getDefaultSmsPackage(this)
-        if (target == packageName) { server(); return }
-        open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).setPackage(target))
+        show("Chats")
+        messages.compose(number)
     }
     private fun call(raw: String) {
         val number = PhoneNumberUtils.stripSeparators(raw)
@@ -409,17 +414,21 @@ class PhoneHomeActivity : ComponentActivity() {
             }
         }
     }
-    /** The keypad: round keys like the finger holes of a rotary dial, with brass letters. */
+    /**
+     * The keypad: round keys like the finger holes of a rotary dial, with brass letters. The number sits centered
+     * in the free space above the keys; the keys and the call button share one center line.
+     */
     private fun keypad() {
-        val keyRoom = (resources.configuration.screenHeightDp - 330) / 4 - 10
-        val key = dp(keyRoom.coerceIn(52, 76))
+        val rowWidth = minOf(resources.displayMetrics.widthPixels - dp(32), dp(336))
+        val keyRoom = (resources.configuration.screenHeightDp - 320) / 4 - 12
+        val key = minOf(dp(keyRoom.coerceIn(56, 78)), rowWidth / 3 - dp(14))
+        val compact = resources.configuration.screenHeightDp < 640
         val column = box().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        column.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
         val number = field("").apply {
             gravity = Gravity.CENTER
             background = null
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            letterSpacing = .02f
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            letterSpacing = .03f
             inputType = InputType.TYPE_CLASS_PHONE
             showSoftInputOnFocus = false
             isCursorVisible = digits.isNotEmpty()
@@ -433,7 +442,7 @@ class PhoneHomeActivity : ComponentActivity() {
         val message = icon("Chats", "Send message", muted) { if (digits.isNotBlank()) textNumber(digits) }
         val erase = icon("Backspace", "Delete", muted) {}
         fun fit() {
-            number.textSize = when { digits.length > 16 -> 24f; digits.length > 12 -> 30f; else -> 36f }
+            number.textSize = when { digits.length > 16 -> 24f; digits.length > 12 -> 30f; else -> if (compact) 34f else 40f }
             val shown = if (digits.isEmpty()) View.INVISIBLE else View.VISIBLE
             save.visibility = shown
             message.visibility = shown
@@ -446,8 +455,13 @@ class PhoneHomeActivity : ComponentActivity() {
             org.moqui.simdialer.ObscuredTouches.forCall(window.decorView, SimCalls.isEmergency(this@PhoneHomeActivity, digits))
         }
         fit()
-        column.addView(number, size().apply { topMargin = dp(8) })
-        column.addView(save, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(8) })
+        // The display takes the free height, so the number stays centered above the keys on any screen.
+        column.addView(box().apply {
+            gravity = Gravity.CENTER
+            minimumHeight = dp(if (compact) 96 else 132)
+            addView(number, size())
+            addView(save, LinearLayout.LayoutParams(-2, -2))
+        }, LinearLayout.LayoutParams(-1, -2, 1f))
         val letters = listOf("", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", "")
         fun insert(value: String) {
             val lo = minOf(number.selectionStart, number.selectionEnd).coerceAtLeast(0)
@@ -462,16 +476,22 @@ class PhoneHomeActivity : ComponentActivity() {
                     gravity = Gravity.CENTER
                     background = RippleDrawable(ColorStateList.valueOf(selected),
                         GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(soft) }, null)
-                    addView(label(digit.toString(), 28).apply {
+                    addView(label(digit.toString(), if (compact) 26 else 30).apply {
+                        gravity = Gravity.CENTER
                         setPadding(0,0,0,0)
                         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                         includeFontPadding = false
-                    })
-                    if (hint.isNotEmpty()) addView(label(hint, 10, brass).apply {
-                        setPadding(0,dp(1),0,0)
-                        letterSpacing = .12f
+                    }, LinearLayout.LayoutParams(-2, -2))
+                    // Every key keeps a letter line, empty or not, so all digits share one height.
+                    addView(label(hint.ifEmpty { " " }, 10, brass).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(0,dp(2),0,0)
+                        letterSpacing = .14f
+                        includeFontPadding = false
                         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    })
+                        visibility = if (hint.isEmpty()) View.INVISIBLE else View.VISIBLE
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }, LinearLayout.LayoutParams(-2, -2))
                     contentDescription = if (digit == '0') "0, hold for plus" else "$digit $hint".trim()
                     isFocusable = true
                     isClickable = true
@@ -481,9 +501,9 @@ class PhoneHomeActivity : ComponentActivity() {
                 row.addView(box().apply {
                     gravity = Gravity.CENTER
                     addView(tile, LinearLayout.LayoutParams(key, key))
-                }, LinearLayout.LayoutParams(0, key + dp(12), 1f))
+                }, LinearLayout.LayoutParams(0, key + dp(if (compact) 10 else 14), 1f))
             }
-            column.addView(row, LinearLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels - dp(16), dp(360)), -2))
+            column.addView(row, LinearLayout.LayoutParams(rowWidth, -2))
         }
         erase.setOnClickListener {
             if (number.selectionStart == number.selectionEnd && number.selectionStart > 0) number.text.delete(number.selectionStart-1, number.selectionStart)
@@ -499,12 +519,16 @@ class PhoneHomeActivity : ComponentActivity() {
             contentDescription = "Call"
             setOnClickListener { call(digits) }
         }
+        // The call row uses the key grid's three columns, so the call button sits under 0 and the side
+        // actions under * and #. Hidden side actions stay INVISIBLE to hold that geometry.
         column.addView(box(false).apply {
-            gravity = Gravity.CENTER
-            addView(message, LinearLayout.LayoutParams(dp(56), dp(56)))
-            addView(callKey, LinearLayout.LayoutParams(dp(68), dp(68)).apply { setMargins(dp(28), 0, dp(28), 0) })
-            addView(erase, LinearLayout.LayoutParams(dp(56), dp(56)))
-        }, size().apply { topMargin = dp(8); bottomMargin = dp(12) })
+            listOf(message to dp(56), callKey to minOf(dp(72), key + dp(4)), erase to dp(56)).forEach { (view, side) ->
+                addView(box().apply {
+                    gravity = Gravity.CENTER
+                    addView(view, LinearLayout.LayoutParams(side, side))
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+        }, LinearLayout.LayoutParams(rowWidth, -2).apply { topMargin = dp(if (compact) 6 else 10); bottomMargin = dp(if (compact) 10 else 18) })
         body.addView(ScrollView(this).apply { isFillViewport = true; addView(column) }, size(0, 1f))
     }
     companion object {

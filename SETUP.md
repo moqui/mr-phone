@@ -2,6 +2,10 @@
 
 Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/releases/latest). Keep your working dialer available during testing.
 
+- Open **Chats → Show messages**. Grant SMS access if Android offers it. You can keep your default messaging app.
+  Tap **Start chat** to choose a contact or enter a number. **Send SMS** uses the default SMS SIM. Carrier charges may apply.
+  SMS history stays in Android. It excludes MMS and Google Messages RCS conversations.
+  If Android restricts SMS access, use **Chat options** to open Google Messages or set up previews.
 - Open **Keypad** to enter a number. Until you change defaults, **Call** opens your current dialer.
 - Open **Contacts → Show my contacts**. Allow access to Android Contacts.
   MR Phone reads names and numbers directly. It does not copy them to your server.
@@ -10,18 +14,18 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
   Allow notifications and lock-screen call alerts. Test an incoming and outgoing call before relying on it.
   To switch back, open **Settings → Apps → Default apps → Phone app**.
 - Leave Google Messages as the default **SMS app** for personal RCS.
-  Open **Chats → Connect Google Messages → Continue**. Grant MR Phone notification access in Android.
+  Open **Chats → Chat options → Google Messages previews → Connect Google Messages → Continue**. Grant MR Phone notification access in Android.
   Android grants broad notification access. MR Phone filters for Google Messages and keeps active previews in memory.
   Keep notifications enabled in Google Messages. Muted or dismissed notifications can disappear from MR Phone.
   If Android hides sender details, tap **Open** to read and reply in Google Messages.
   Reading a message there can clear its notification. MR Phone then removes the preview.
   Tap a conversation to reply when a **Send** button appears. The app cannot confirm the delivery method.
   For full history or a new conversation, open Google Messages.
-  To disconnect, tap **Chats → ••• → Turn off phone previews** and turn off Android notification access.
-- For an optional second method, use **Chats → Desktop** and follow [desktop setup](companion/).
+  To disconnect, tap **Chats → Chat options → Google Messages previews → Chat options → Turn off phone previews** and turn off Android notification access.
+- For an optional second method, use **Chats → Chat options → Desktop companion** and follow [desktop setup](companion/).
   This requires Beeper Desktop. Both the desktop and companion process can read linked messages.
   Use Google Messages directly if you need to confirm encryption or exclude SMS.
-- Open **Chats → MR chats** for the server features below. For a separate server copy of contacts,
+- Open **Chats → Chat options → MR chats** for the server features below. For a separate server copy of contacts,
   export a vCard from Android Contacts, then use the server's **Contacts → Add contact → Import** form.
 
 ## Experimental carrier RCS
@@ -65,7 +69,7 @@ Use a private test environment. No production server changes are part of install
    Turn on RCS, verify the SIM number if prompted and wait for **Connected**.
 4. To avoid automatic SMS retries, turn off **Automatically resend as text (SMS/MMS)**.
    This setting cannot make an SMS-only recipient use RCS.
-5. Open **Chats → MR chats**. Enter the server address and sign in.
+5. Open **Chats → Chat options → MR chats**. Enter the server address and sign in.
 6. Choose **Chats → Text**, enter the recipient, and tap **Default messaging app**.
    You can also tap the message icon beside a contact or a recent number.
 7. Check that Google Messages shows **RCS message** before sending. If it says **Text message**, stop if you require RCS.

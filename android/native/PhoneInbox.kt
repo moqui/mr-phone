@@ -20,6 +20,8 @@ import java.util.Date
 class PhoneInbox(private val host: PhoneHomeActivity) {
     private val desktop = LinkedMessages(host) { phone() }
     private val rcs = RcsFeature.create(host)
+    private var localOpen = true
+    private val local = LocalChats(host, { options(it) }, if (rcs == null) null else { number -> openRcs(number) })
     private lateinit var panel: LinearLayout
     private var active = false
     private var linked = false
@@ -32,14 +34,30 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
     fun show(container: LinearLayout) {
         active = true
         panel = container
-        if (rcs != null && rcs.linked && !linked) {
-            rcsOpen = true
-            rcs.show(panel)
-            return
-        }
+        localOpen = true
+        local.show(panel)
+    }
+    fun compose(number: String) {
+        if (!active) return
+        local.pause()
+        localOpen = true
+        local.show(panel, number)
+    }
+    private fun previews() {
+        local.leave()
+        localOpen = false
         resume()
     }
+    private fun returnToTexts() {
+        DeviceMessages.observe(null)
+        reset()
+        linked = false
+        rcsOpen = false
+        localOpen = true
+        local.show(panel)
+    }
     fun resume() {
+        if (active && localOpen) { local.resume(); return }
         if (!active) return
         if (rcsOpen && rcs != null) {
             rcs.resume()
@@ -53,11 +71,13 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         refresh()
     }
     fun pause() {
+        local.pause()
         DeviceMessages.observe(null)
         desktop.pause()
         rcs?.pause()
     }
     fun leave() {
+        local.leave()
         pause()
         desktop.leave()
         rcs?.leave()
@@ -66,18 +86,19 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         rcsOpen = false
         reset()
     }
-    fun close() { leave(); desktop.close(); rcs?.close() }
+    fun close() { leave(); local.close(); desktop.close(); rcs?.close() }
     private fun reset() {
         current = null
         redraw = null
         host.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
     fun back(): Boolean {
+        if (localOpen) return local.back()
         if (rcsOpen && rcs != null) {
             if (rcs.back()) return true
             rcsOpen = false
             rcs.leave()
-            resume()
+            returnToTexts()
             return true
         }
         if (linked) {
@@ -85,7 +106,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
             phone()
             return true
         }
-        if (current == null) return false
+        if (current == null) { returnToTexts(); return true }
         reset()
         refresh()
         return true
@@ -95,9 +116,11 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         if (!linked) return
         linked = false
         desktop.leave()
-        resume()
+        returnToTexts()
     }
     private fun linkDesktop() {
+        local.leave()
+        localOpen = false
         DeviceMessages.observe(null)
         reset()
         linked = true
@@ -146,20 +169,26 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         if (intent != null) open(intent)
         else toast("Install or turn on Google Messages first.")
     }
-    private fun openRcs() {
+    private fun openRcs(number: String? = null) {
+        local.leave()
+        localOpen = false
         val client = rcs ?: return
         DeviceMessages.observe(null)
         reset()
         linked = false
         rcsOpen = true
         client.show(panel)
+        if (number != null && client.linked) client.compose(number)
     }
     private fun options(anchor: View) = with(host) {
         val menu = PopupMenu(this, anchor)
+        if (localOpen) menu.menu.add("Google Messages previews").setOnMenuItemClickListener { previews(); true }
+        else menu.menu.add("SMS inbox").setOnMenuItemClickListener { returnToTexts(); true }
+        menu.menu.add("MR chats").setOnMenuItemClickListener { server(); true }
         if (rcs != null) menu.menu.add("Carrier RCS").setOnMenuItemClickListener { openRcs(); true }
         menu.menu.add("Open Google Messages").setOnMenuItemClickListener { messagesApp(); true }
         menu.menu.add("Desktop companion").setOnMenuItemClickListener { linkDesktop(); true }
-        if (DeviceMessages.enabled(this)) menu.menu.add("Turn off phone previews").setOnMenuItemClickListener {
+        if (!localOpen && DeviceMessages.enabled(this)) menu.menu.add("Turn off phone previews").setOnMenuItemClickListener {
             DeviceMessages.setEnabled(this, false)
             refresh()
             if (DeviceMessages.granted(this)) access()
@@ -198,7 +227,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
                 button("Open Google Messages") { messagesApp() })
             return@with
         }
-        val list = box()
+        val list = box().apply { gravity = Gravity.TOP }
         if (rows.any { !it.identified }) {
             list.addView(notice("Android hid sender details. Read and reply in Google Messages.", "Open") { messagesApp() }, size())
         }
@@ -217,15 +246,16 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         panel.addView(threadBar(name, { back() },
             icon("Open", "Open Google Messages for history") { messagesApp() }), size())
         panel.addView(caption("Notification preview. Google Messages chooses RCS or SMS."), size())
-        val list = box().apply { setPadding(dp(4), 0, dp(4), dp(8)) }
-        val scroll = ScrollView(this).apply { addView(list) }
+        // A short conversation rests on the composer, as in a messaging app; a long one scrolls.
+        val list = box().apply { gravity = Gravity.BOTTOM; setPadding(dp(4), 0, dp(4), dp(8)) }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(list) }
         panel.addView(scroll, size(0,1f))
         val status = label("",13,muted).apply { gravity = Gravity.CENTER; setPadding(dp(12),dp(4),dp(12),dp(2)) }
         panel.addView(status,size())
         val closed = box(false).apply {
             background = pill(soft,16)
             setPadding(dp(14),dp(6),dp(6),dp(6))
-            addView(label("Reply is not available here for this chat.",14).apply { setPadding(0,dp(4),dp(8),dp(4)) }, flex())
+            addView(label("Reply is not available here for this chat.",14,muted).apply { setPadding(0,dp(4),dp(8),dp(4)) }, flex())
             addView(button("Open Google Messages") { messagesApp() }.apply { background = ripple(pill(android.graphics.Color.TRANSPARENT)) })
             visibility = View.GONE
         }

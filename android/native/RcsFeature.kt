@@ -6,6 +6,7 @@ import android.widget.LinearLayout
 interface RcsInbox {
     val linked: Boolean
     fun show(container: LinearLayout)
+    fun compose(number: String)
     fun resume()
     fun pause()
     fun leave()
