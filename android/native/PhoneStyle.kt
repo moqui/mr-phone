@@ -422,7 +422,7 @@ fun PhoneHomeActivity.paintAvatar(view: TextView, name: String) {
 }
 
 /** One message line for the bubble list. */
-data class Bubble(val text: String, val mine: Boolean, val sender: String = "", val time: Long = 0, val status: String = "", val reactions: Map<String,String> = emptyMap(), val parts: List<ChatPart> = emptyList())
+data class Bubble @JvmOverloads constructor(val text: String, val mine: Boolean, val sender: String = "", val time: Long = 0, val status: String = "", val reactions: Map<String,String> = emptyMap(), val parts: List<ChatPart> = emptyList(), val record: String = "")
 
 /**
  * Messages as grouped bubbles. A run of messages from one sender shares tight spacing and narrow inner corners;
@@ -454,7 +454,8 @@ fun PhoneHomeActivity.bubbles(list: LinearLayout, messages: List<Bubble>, chatNa
             maxWidth = widest
             setLineSpacing(dp(2).toFloat(), 1f)
             isFocusable = true
-            setOnLongClickListener { messageActions(m, input, transport); true }
+            setOnClickListener { messageDetails(m) }
+            setOnLongClickListener { messageActions(m, input, transport, items); true }
             background = GradientDrawable().apply { cornerRadii = corners; setColor(if (m.mine) accent else soft) }
         }
         val layout = LinearLayout.LayoutParams(-2, -2).apply { gravity = side; topMargin = if (first) dp(10) else dp(2) }
@@ -463,14 +464,14 @@ fun PhoneHomeActivity.bubbles(list: LinearLayout, messages: List<Bubble>, chatNa
             val stack = box().apply { gravity = if (m.mine) Gravity.START else Gravity.END }
             stack.addView(message, LinearLayout.LayoutParams(-2, -2))
             stack.addView(label(m.reactions.values.joinToString(" "), 16).apply {
-                setOnClickListener { messageActions(m, input, transport) }
+                setOnClickListener { messageActions(m, input, transport, items) }
                 contentDescription = m.reactions.entries.joinToString { "${it.key} ${it.value}" }
                 background = pill(soft).apply { setStroke(dp(2), paper) }
                 setPadding(dp(7), dp(3), dp(7), dp(3))
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = -dp(7) })
             list.addView(stack, layout)
         }
-        m.parts.forEach { attachment(it, list, side) }
+        m.parts.forEach { attachment(it, list, side) { messageActions(m, input, transport, items) } }
         val stamp = listOfNotNull(
             if (m.time > 0) android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(m.time)) else null,
             m.status.takeIf { m.mine && it.isNotBlank() }

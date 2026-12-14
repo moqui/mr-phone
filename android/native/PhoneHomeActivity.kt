@@ -386,6 +386,11 @@ class PhoneHomeActivity : ComponentActivity() {
             }
         })
     }
+    fun messagesForward(text: String) {
+        messages.leave()
+        show("Chats")
+        messages.forward(text)
+    }
     fun textNumber(number: String) {
         show("Chats")
         messages.compose(number)

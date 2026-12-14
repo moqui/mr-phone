@@ -3,6 +3,8 @@ import java.nio.charset.StandardCharsets;
 import org.moqui.mobile.Bubble;
 import org.moqui.mobile.MessageActionsKt;
 import org.moqui.mobile.MmsText;
+import org.moqui.mobile.MmsFile;
+import org.moqui.mobile.PhoneHistoryKt;
 
 // Run with the Android release Kotlin classes, kotlin-stdlib and android.jar on the classpath.
 class MessageChecks {
@@ -62,6 +64,28 @@ class MessageChecks {
             MmsText.INSTANCE.encode(List.of("invalid"), "test", "test");
             throw new AssertionError();
         } catch (IllegalArgumentException expected) {}
-        System.out.println("Media filters, reaction matching, changes, removals and text MMS encoding passed");
+        var group = PhoneHistoryKt.conversationKey(numbers);
+        check(group.equals(PhoneHistoryKt.conversationKey(List.of(numbers.get(1), numbers.get(0), numbers.get(1)))));
+        check(!group.equals(PhoneHistoryKt.conversationKey(List.of(numbers.get(1)))));
+        check(PhoneHistoryKt.providerAddress(" TEL:+12025550146/type=PLMN ").equals(numbers.get(0)));
+        check(!PhoneHistoryKt.eligibleNumber("insert-address-token"));
+        byte[] payload = new byte[16385];
+        payload[0] = (byte)0xff;
+        payload[16384] = 42;
+        var file = new MmsFile("photo.jpg", "image/jpeg", payload);
+        for (var caption : List.of("", "Hello")) {
+            var mms = MmsText.INSTANCE.encode(numbers, caption, "test", file);
+            String wire = new String(mms, StandardCharsets.ISO_8859_1);
+            check(wire.contains("\204\243" + (caption.isEmpty() ? "\001" : "\002")));
+            check(wire.contains("\026\201\200\001image/jpeg\0\216photo.jpg\0"));
+            check(Arrays.equals(payload, Arrays.copyOfRange(mms, mms.length - payload.length, mms.length)));
+        }
+        for (String name : List.of("../photo", "photo\0.png", "", "a/b")) {
+            try {
+                new MmsFile(name, "image/png", payload);
+                throw new AssertionError();
+            } catch (IllegalArgumentException expected) {}
+        }
+        System.out.println("Media, reactions, participants and text, file and captioned MMS encoding passed");
     }
 }

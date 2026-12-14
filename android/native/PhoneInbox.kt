@@ -17,10 +17,14 @@ import java.util.Date
 
 /** Render active Google Messages notifications. Keep the composer intact when notifications change. */
 class PhoneInbox(private val host: PhoneHomeActivity) {
+    private val historyRole: androidx.activity.result.ActivityResultLauncher<Intent> = host.registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
+        if (active && localOpen) local.resume()
+        host.toast(if (org.moqui.simsms.SimRole.held(host)) "Reading available phone history" else "Default app unchanged")
+    }
     private val desktop = LinkedMessages(host) { phone() }
     private val rcs = RcsFeature.create(host)
     private var localOpen = true
-    private val local = LocalChats(host, { options(it) }, { chatSettings() }, rcs, { openRcs(it) },
+    private val local: LocalChats = LocalChats(host, { options(it) }, { chatSettings() }, rcs, { openRcs(it) },
         { key, name ->
             localPreview(key, name)
         }, { openRcs() })
@@ -46,6 +50,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         localOpen = true
         local.show(panel)
     }
+    fun forward(text: String) = local.forward(text)
     fun compose(number: String) {
         if (!active) return
         local.pause()
@@ -186,13 +191,31 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         client.show(panel)
         if (number != null) client.compose(number)
     }
-    private fun options(anchor: View) = with(host) {
+    private fun options(anchor: View): Unit = with(host) {
         val menu = PopupMenu(this, anchor)
         if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             menu.menu.add("Show contact names").setOnMenuItemClickListener {
                 requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), 72)
                 true
             }
+        }
+        if (localOpen) menu.menu.add("Message history").setOnMenuItemClickListener {
+            val held = org.moqui.simsms.SimRole.held(this)
+            val builder = AlertDialog.Builder(this).setTitle("Message history")
+                .setMessage("Chats reads Android’s SMS, MMS and shared RCS copies directly. Changes appear when you reopen Chats. Private messages kept only in another app cannot be imported." +
+                    if (held) "\n\nMR Phone is your default texting app."
+                    else "\n\nAndroid can hide recent conversations from other apps. Switching your default to MR Phone can turn off RCS in your previous app.")
+                .setPositiveButton("Refresh") { _, _ -> local.resume() }
+                .setNegativeButton("Cancel", null)
+            if (!held) builder.setNeutralButton("Choose default") { _, _ ->
+                val request = if (Build.VERSION.SDK_INT >= 29)
+                    requireNotNull(getSystemService(android.app.role.RoleManager::class.java)).createRequestRoleIntent(android.app.role.RoleManager.ROLE_SMS)
+                else Intent(android.provider.Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT)
+                    .putExtra(android.provider.Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, packageName)
+                runCatching { historyRole.launch(request) }.onFailure { org.moqui.simsms.SimRole.settings(this) }
+            }
+            dialog(builder)
+            true
         }
         if (rcs != null) menu.menu.add("RCS chats").setOnMenuItemClickListener { openRcs(); true }
         if (!localOpen) menu.menu.add("SMS inbox").setOnMenuItemClickListener { returnToTexts(); true }

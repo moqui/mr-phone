@@ -45,7 +45,7 @@ internal fun withReactions(messages: List<Bubble>): List<Bubble> {
     return rows
 }
 
-internal fun PhoneHomeActivity.messageActions(bubble: Bubble, input: EditText?, transport: String) {
+internal fun PhoneHomeActivity.messageActions(bubble: Bubble, input: EditText?, transport: String, items: List<Bubble>) {
     val sheet = box().apply {
         setPadding(dp(16), dp(18), dp(16), dp(18))
         background = pill(paper, 26).apply {
@@ -53,7 +53,7 @@ internal fun PhoneHomeActivity.messageActions(bubble: Bubble, input: EditText?, 
             cornerRadii = floatArrayOf(r,r,r,r,0f,0f,0f,0f)
         }
     }
-    val dialog = dialog(AlertDialog.Builder(this).setView(sheet))
+    val dialog = dialog(AlertDialog.Builder(this).setView(android.widget.ScrollView(this).apply { addView(sheet) }))
     dialog.window?.apply {
         setGravity(Gravity.BOTTOM)
         setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
@@ -114,8 +114,61 @@ internal fun PhoneHomeActivity.messageActions(bubble: Bubble, input: EditText?, 
         sheet.addView(caption("Review before sending as $transport"), size())
         sheet.addView(button("Reply") { draft("“${excerpt(bubble.text)}”\n") }, size())
     }
+    if (bubble.record.isNotEmpty()) {
+        val stars = getSharedPreferences("stars", 0)
+        val marked = stars.contains(bubble.record)
+        sheet.addView(button(if (marked) "Remove star" else "Star message") {
+            dialog.dismiss()
+            val edit = stars.edit()
+            if (marked) edit.remove(bubble.record) else edit.putBoolean(bubble.record, true)
+            edit.apply()
+            toast(if (marked) "Star removed" else "Saved in Search → Starred")
+        }, size())
+    }
+    if (items.size > 1) sheet.addView(button("Select more") {
+        dialog.dismiss()
+        val selected = BooleanArray(items.size) { items[it] === bubble }
+        fun selection() = items.filterIndexed { index, _ -> selected[index] }.joinToString("\n") { it.text }
+        val labels = items.map { (if (it.mine) "You" else it.sender) + " · " + it.text.take(120) }.toTypedArray()
+        this@messageActions.dialog(AlertDialog.Builder(this).setTitle("Select messages")
+            .setMultiChoiceItems(labels, selected) { _, index, checked -> selected[index] = checked }
+            .setPositiveButton("Forward text") { _, _ -> selection().takeIf { it.isNotBlank() }?.let { messagesForward(it) } }
+            .setNeutralButton("Copy text") { _, _ ->
+                selection().takeIf { it.isNotBlank() }?.let {
+                    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Messages", it))
+                }
+            }.setNegativeButton("Cancel", null))
+    }, size())
+    sheet.addView(button("Forward text") {
+        dialog.dismiss()
+        messagesForward(bubble.text)
+    }, size())
+    sheet.addView(button("Select text") {
+        dialog.dismiss()
+        val selectable = label(bubble.text, 17).apply {
+            setPadding(dp(20),dp(12),dp(20),dp(12))
+            setTextIsSelectable(true)
+        }
+        this@messageActions.dialog(AlertDialog.Builder(this).setTitle("Select text")
+            .setView(android.widget.ScrollView(this).apply { addView(selectable) }).setPositiveButton("Done", null))
+    }, size())
+    sheet.addView(button("Message details") {
+        dialog.dismiss()
+        messageDetails(bubble)
+    }, size())
     sheet.addView(button("Copy text") {
         getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Message", bubble.text))
         dialog.dismiss()
     }, size())
+}
+
+
+internal fun PhoneHomeActivity.messageDetails(message: Bubble) {
+    val lines = mutableListOf(if (message.mine) "You" else message.sender.ifBlank { "Incoming message" })
+    if (message.time > 0) lines.add(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(message.time)))
+    if (message.status.isNotBlank()) lines.add(message.status)
+    lines.addAll(message.parts.map { it.description })
+    lines.addAll(message.reactions.map { "${it.key}  ${it.value}" })
+    dialog(AlertDialog.Builder(this).setTitle("Message details")
+        .setMessage(lines.joinToString("\n")).setPositiveButton("Done", null))
 }

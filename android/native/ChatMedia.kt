@@ -35,7 +35,7 @@ internal fun matchesMedia(kind: String, term: String, text: String, parts: List<
 
 /** Decode bounded thumbnails away from the provider queries. Only share a selected part with a viewer. */
 private val decoding = Executors.newSingleThreadExecutor()
-internal fun PhoneHomeActivity.attachment(part: ChatPart, parent: LinearLayout, side: Int) {
+internal fun PhoneHomeActivity.attachment(part: ChatPart, parent: LinearLayout, side: Int, actions: (() -> Unit)? = null) {
     val row = box().apply {
         gravity = side
         setPadding(dp(4),dp(4),dp(4),dp(4))
@@ -43,6 +43,12 @@ internal fun PhoneHomeActivity.attachment(part: ChatPart, parent: LinearLayout, 
         contentDescription = "Open " + part.description
         isFocusable = true
         setOnClickListener { openAttachment(part) }
+        setOnLongClickListener {
+            val options = if (actions == null) arrayOf("Open", "Share") else arrayOf("Open", "Share", "Message actions")
+            dialog(android.app.AlertDialog.Builder(this@attachment).setTitle(part.description)
+                .setItems(options) { _, i -> if (i == 2) actions?.invoke() else openAttachment(part, i == 1) })
+            true
+        }
     }
     parent.addView(row, LinearLayout.LayoutParams(-2, -2).apply { gravity = side; topMargin = dp(4) })
     row.addView(label(part.description, 14, accent).apply {
@@ -74,7 +80,7 @@ internal fun PhoneHomeActivity.attachment(part: ChatPart, parent: LinearLayout, 
     }
 }
 
-private fun PhoneHomeActivity.openAttachment(part: ChatPart) {
+private fun PhoneHomeActivity.openAttachment(part: ChatPart, share: Boolean = false) {
     decoding.execute {
         val uri = runCatching {
             val dir = File(SimSms.mmsDir(this), "view").apply { mkdirs() }
@@ -100,8 +106,13 @@ private fun PhoneHomeActivity.openAttachment(part: ChatPart) {
         runOnUiThread {
             if (!isResumedForMedia()) return@runOnUiThread
             if (uri == null) toast("Could not open this attachment.")
-            else open(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(uri, part.type)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Open attachment"))
+            else {
+                val intent = if (share) Intent(Intent.ACTION_SEND).setType(part.type).putExtra(Intent.EXTRA_STREAM, uri)
+                    else Intent(Intent.ACTION_VIEW).setDataAndType(uri, part.type)
+                intent.clipData = android.content.ClipData.newUri(contentResolver, part.description, uri)
+                open(Intent.createChooser(intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                    if (share) "Share attachment" else "Open attachment"))
+            }
         }
     }
 }

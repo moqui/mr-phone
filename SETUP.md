@@ -8,7 +8,10 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
   When carrier RCS is configured, eligible phone numbers use RCS first. Open **Conversation options → Use SMS** to switch explicitly.
   That choice lasts for this conversation view. Drafts are separate. The composer names the active route.
   Direct RCS needs carrier service. It does not require a server account, desktop or Google Messages.
-  Google Messages RCS history stays in Google Messages.
+  Open **Chat options → Message history → Refresh** to reload Android’s shared messages.
+  Android may hide some history until you select **Choose default**. This can stop RCS in your current app.
+  Private RCS history stays in the original app. MR Phone can read copies that Android exposes as SMS or MMS.
+  Use **Earlier messages** above the conversation to load older messages.
   Screenshots and screen sharing can include message text. The companion key, advanced SIM settings and carrier code dialogs block capture.
   Tap **Chat options → Show contact names** if names are missing. Allow access to contacts.
   Hold a message and choose an emoji. Review the quoted reply and tap Send. The composer shows the transport.
@@ -19,7 +22,13 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
   Tap **Search messages** for Photos, Videos, Audio, Files and Links. Search local MMS by filename, type or caption.
   Photos have thumbnails. Tap an attachment to choose a viewer. MR Phone copies that part to private cache for the viewer.
   The viewer can read that file. The viewer limit is 32 MiB. Search does not read words inside images or documents.
-  Check the recipients before sending a group MMS. Carrier charges may apply.
+  Tap **Start chat → Create group**. Choose at least two recipients. Tap **Next**.
+  Open **Group details** to name the group on this phone. **Change people** opens a separate conversation.
+  Check every number before sending. Group MMS shares recipients’ numbers. Carrier charges may apply.
+  In SMS or group MMS, tap **+** beside the composer to attach one file. Tap its name to remove it.
+  A file changes an SMS to MMS. The app accepts up to 2 MB. Your carrier can set a lower limit.
+  Hold a file to share it. Hold a message to select, copy or forward text. Review the draft before you send.
+  Hold a local SMS or MMS and choose **Star message**. Find it under **Search messages → Starred**.
   Use **Chat options → Settings → Message notifications** to allow Android alerts.
   The default SMS app receives SMS and MMS in the background. Direct RCS alerts depend on a running client and live carrier connection.
   Force-stop, process termination, network loss or a reboot can interrupt RCS. Open Chats to reconnect.

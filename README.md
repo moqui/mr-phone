@@ -15,7 +15,8 @@ The app opens on **Chats**. The tabs run left to right in this order.
   After carrier setup, eligible phone numbers use direct RCS first. Choose SMS explicitly to switch.
   RCS history stays encrypted on the phone. Chats, search, contacts and SIM calling work without a server account.
   Google Messages notification previews are optional.
-  Google Messages RCS history is private to that app.
+  Chats reads RCS copies available in Android’s shared message store. Private history stays in the original app.
+  See [messaging workflows and limits](android/WORKFLOWS.md) for group MMS, attachments and message actions.
   For an optional server copy of SIM SMS and MMS, see [server sync](SETUP.md#texts-on-the-server).
   Changing the default SMS app can turn off Google Messages RCS.
 - **Chats → Chat options → Settings → Google Messages previews → Connect Google Messages** shows active notification previews on this phone.
@@ -75,7 +76,7 @@ git -C str0m checkout 5f2183ce7c67117cd1960dfeb11bed11fc188b66
 addons="$PWD/mr-moqui/runtime/components/addon"
 git clone https://github.com/moqui/mr-mantle.git "$addons/mr-mantle"
 git -C "$addons/mr-mantle" checkout 236601f3b962e681cf2f867af2a897d95d62aa78
-git clone --branch v0.1.10 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
+git clone --branch v0.1.11 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
 git -C str0m apply "$addons/mr-phone/source/str0m.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/mr-moqui.patch"
 cd "$addons/mr-phone"
