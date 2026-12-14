@@ -1,5 +1,24 @@
+diff --git a/crates/moqui-client-tauri/build.rs b/crates/moqui-client-tauri/build.rs
+new file mode 100644
+index 000000000..72bf55fa2
+--- /dev/null
++++ b/crates/moqui-client-tauri/build.rs
+@@ -0,0 +1,13 @@
++fn main() {
++    println!("cargo:rerun-if-env-changed=MOQUI_OFFLINE_BUNDLE");
++    let dest = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("offline.rs");
++    let source = match std::env::var("MOQUI_OFFLINE_BUNDLE") {
++        Ok(path) => {
++            let file = std::path::PathBuf::from(path).canonicalize().expect("offline bundle");
++            println!("cargo:rerun-if-changed={}", file.display());
++            format!("include!({file:?});")
++        }
++        Err(_) => String::from("pub const VERSION:&str=\"\"; pub const HTML:&str=\"\"; pub const FLOOR:&[(&str,u64)]=&[]; pub const FILES:&[(&str,&str,&[u8])]=&[];"),
++    };
++    std::fs::write(dest, source).unwrap();
++}
 diff --git a/crates/moqui-client-tauri/src/commands.rs b/crates/moqui-client-tauri/src/commands.rs
-index cead19e08..f11a660a4 100644
+index cead19e08..e78c9daa8 100644
 --- a/crates/moqui-client-tauri/src/commands.rs
 +++ b/crates/moqui-client-tauri/src/commands.rs
 @@ -124,6 +124,13 @@ pub fn state_json(state: &ClientState) -> Value {
@@ -9,7 +28,7 @@ index cead19e08..f11a660a4 100644
 +    if answer["signedIn"] == true && moqui_lib::sync::lock(&state.open_pending).is_none() {
 +        if let (Some(id), Some(path)) = (answer["current"].as_str(), answer["startPath"].as_str()) {
 +            if crate::saved::page(path) {
-+                answer["savedStart"] = json!(crate::saved::read(&state, id, path, crate::saved::Kind::Page).is_some());
++                answer["savedStart"] = json!(crate::saved::packaged(path) || crate::saved::read(&state, id, path, crate::saved::Kind::Page).is_some());
 +            }
 +        }
 +    }
@@ -30,16 +49,40 @@ index ae6732b04..145bf855f 100644
  pub mod sockets;
 diff --git a/crates/moqui-client-tauri/src/saved.rs b/crates/moqui-client-tauri/src/saved.rs
 new file mode 100644
-index 000000000..4a67eab76
+index 000000000..c123fbbbd
 --- /dev/null
 +++ b/crates/moqui-client-tauri/src/saved.rs
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,285 @@
 +// This software is in the public domain under CC0 1.0 Universal plus a Grant of Patent License.
 +//! Optional, build-selected GETs for standalone apps. Never share the shell's origin or account storage.
 +use crate::{ClientState, APP_ORIGIN};
 +use moqui_client::app::Client;
 +use moqui_client::proxy::{cross_site, header, Request};
 +use tauri::http::{Response, StatusCode};
++
++mod bundle {
++    include!(concat!(env!("OUT_DIR"), "/offline.rs"));
++}
++
++pub(crate) fn packaged(path: &str) -> bool {
++    !bundle::HTML.is_empty() && page(path)
++}
++
++pub(crate) fn key(path: &str) -> String {
++    if packaged(path) { format!("saved:{}:{path}", bundle::VERSION) } else { format!("saved:{path}") }
++}
++
++pub(crate) fn original(path: &str, kind: Kind, user: &str) -> Option<(&'static str, Vec<u8>)> {
++    match kind {
++        Kind::Page if packaged(path) => {
++            let escaped = user.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
++            Some(("text/html; charset=utf-8", bundle::HTML.replace("@@LOCAL_USER@@", &escaped).into_bytes()))
++        }
++        Kind::Asset => bundle::FILES.iter().find(|(url, _, _)| *url == path)
++            .map(|(_, mime, bytes)| (*mime, bytes.to_vec())),
++        _ => None,
++    }
++}
 +
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub(crate) enum Kind {
@@ -122,6 +165,11 @@ index 000000000..4a67eab76
 +        };
 +        let resource = raw.trim_matches(['"', char::from(39)]);
 +        let (path, query) = resource.split_once('?').unwrap_or((resource, ""));
++        // Older deployments must not silently undo the interface shipped in this APK.
++        if bundle::FLOOR.iter().any(|(name, minimum)| *name == path &&
++            query.strip_prefix("v=").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) < *minimum) {
++            return None;
++        }
 +        if !is_asset(path, query) {
 +            return None;
 +        }
@@ -229,7 +277,7 @@ index 000000000..4a67eab76
 +        return;
 +    };
 +    core.with_store(id, |store| {
-+        if let Err(err) = store.put_answer(&format!("saved:{path}"), "", &metadata, &body) {
++        if let Err(err) = store.put_answer(&key(path), "", &metadata, &body) {
 +            tracing::warn!("Could not save app content: {err}");
 +        }
 +    });
@@ -238,7 +286,7 @@ index 000000000..4a67eab76
 +pub(crate) fn read(state: &ClientState, id: &str, path: &str, kind: Kind) -> Option<Response<Vec<u8>>> {
 +    let item = state
 +        .core
-+        .with_store(id, |store| store.answer(&format!("saved:{path}"), ""))??;
++        .with_store(id, |store| store.answer(&key(path), ""))??;
 +    if kind == Kind::Page && !missing(&state.core, id, &item.body)?.is_empty() {
 +        return None;
 +    }
@@ -258,6 +306,25 @@ index 000000000..4a67eab76
 +mod tests {
 +    use super::*;
 +    #[test]
++    fn embedded_assets_are_exact_and_account_free() {
++        if !packaged("/start") { return; }
++        let (_, html) = original("/start", Kind::Page, "x\"<&").unwrap();
++        let text = String::from_utf8(html).unwrap();
++        assert!(!text.contains("@@LOCAL_USER@@"));
++        assert!(!text.contains("x\"<&"));
++        assert!(text.contains(r#"<meta name="moquiSessionToken" content="">"#));
++        assert!(!bundle::FILES.is_empty());
++        for (url, mime, bytes) in bundle::FILES {
++            assert!(text.contains(url));
++            assert!(!bytes.is_empty());
++            assert!(matches_type(Kind::Asset, mime));
++            assert!(original(url, Kind::Asset, "").is_some());
++            assert!(original(&format!("{url}x"), Kind::Asset, "").is_none());
++            assert!(original(url, Kind::Data, "").is_none());
++        }
++    }
++
++    #[test]
 +    fn exact_paths_and_read_queries_only() {
 +        assert!(listed(Some("/one /two"), "/two"));
 +        assert!(!listed(Some("/one /two"), "/two/write"));
@@ -272,7 +339,7 @@ index 000000000..4a67eab76
 +    }
 +}
 diff --git a/crates/moqui-client-tauri/src/scheme.rs b/crates/moqui-client-tauri/src/scheme.rs
-index 830fca9bb..4d5dbb633 100644
+index 830fca9bb..ad2eb61d6 100644
 --- a/crates/moqui-client-tauri/src/scheme.rs
 +++ b/crates/moqui-client-tauri/src/scheme.rs
 @@ -41,7 +41,7 @@ use moqui_client::proxy::{header, Request, Upstream};
@@ -284,14 +351,30 @@ index 830fca9bb..4d5dbb633 100644
  
  /// The page's chat store passphrase (WebrootCrypto.js `storeKeysOf`, docs/interfaces/Chat-Keys.md "Store key").
  const STORE_KEY_PATH: &str = "/ChatKeys/storeKey";
-@@ -339,6 +339,27 @@ pub fn answer(
+@@ -339,6 +339,43 @@ pub fn answer(
              .collect(),
          body: request.into_body(),
      };
 +    let selected = saved::select(&forwarded, origin, document, key.is_some());
 +    let saved_only = header(&forwarded.headers, "x-moqui-saved") == Some("1");
 +    let resource = forwarded.path.clone();
-+    let cached = || selected.and_then(|kind| saved::read(state, &account.id, &resource, kind));
++    // Only same-origin, authenticated GETs selected above can see the bundled app.
++    // A complete downloaded page supersedes the factory page on the next navigation.
++    let cached = || selected.and_then(|kind| {
++        let original = || {
++            let user = if account.user_id.is_empty() { &account.id } else { &account.user_id };
++            let (mime, body) = saved::original(&resource, kind, user)?;
++            let headers = vec![("content-type".to_owned(), mime.to_owned()),
++                ("cache-control".to_owned(), "no-store".to_owned()),
++                ("x-content-type-options".to_owned(), "nosniff".to_owned())];
++            Some(page_response(200, &headers, body, document, origin, false))
++        };
++        if kind == saved::Kind::Asset {
++            original().or_else(|| saved::read(state, &account.id, &resource, kind))
++        } else {
++            saved::read(state, &account.id, &resource, kind).or_else(original)
++        }
++    });
 +    if saved_only {
 +        if selected == Some(saved::Kind::Data) {
 +            if let Some(response) = cached() {
@@ -312,7 +395,7 @@ index 830fca9bb..4d5dbb633 100644
      let sent = if state.shell.network_ready() {
          state
              .core
-@@ -348,6 +369,11 @@ pub fn answer(
+@@ -348,6 +385,11 @@ pub fn answer(
      } else {
          Err("this app cannot make secure connections".to_string())
      };
@@ -324,7 +407,7 @@ index 830fca9bb..4d5dbb633 100644
      let upstream = match sent {
          Ok(upstream) => upstream,
          Err(err) => {
-@@ -420,10 +446,109 @@ pub fn answer(
+@@ -420,10 +462,109 @@ pub fn answer(
      if let (Some(device), true) = (&store_key_device, json) {
          store_key_answered(state, &account.id, device, &body);
      }
@@ -333,7 +416,7 @@ index 830fca9bb..4d5dbb633 100644
 +    if let Some(kind) = selected {
 +        if matches!(status, 401 | 403 | 404 | 410) {
 +            state.core.with_store(&account.id, |store| {
-+                store.remove_answer(&format!("saved:{resource}"), "")
++                store.remove_answer(&saved::key(&resource), "")
 +            });
 +        } else {
 +            saved::save(&state.core, &account.id, &resource, kind, &response);
@@ -363,8 +446,8 @@ index 830fca9bb..4d5dbb633 100644
 +        ) else {
 +            return;
 +        };
-+        if matches!(upstream.status, 401 | 403 | 404 | 410) {
-+            core.with_store(&id, |store| store.remove_answer(&format!("saved:{path}"), ""));
++        if matches!(upstream.status, 401 | 403 | 410) {
++            core.with_store(&id, |store| store.remove_answer(&saved::key(&path), ""));
 +            if upstream.status == 401 {
 +                host.check_key(&account);
 +            }
@@ -436,7 +519,7 @@ index 830fca9bb..4d5dbb633 100644
          if html && name.eq_ignore_ascii_case("content-security-policy") && !has_script_policy(value) {
              dropped.push(value);
              continue;
-@@ -442,7 +567,7 @@ pub fn answer(
+@@ -442,7 +583,7 @@ pub fn answer(
      }
      // a window's or a frame's page: its media for its own origin, its loads of other hosts over https
      let page = html && document;
@@ -445,7 +528,7 @@ index 830fca9bb..4d5dbb633 100644
          response = response.header("Permissions-Policy", PAGE_PERMISSIONS_POLICY);
      }
      if origin == SHELL_ORIGIN {
-@@ -457,7 +582,7 @@ pub fn answer(
+@@ -457,7 +598,7 @@ pub fn answer(
      let response = response
          .body(body)
          .unwrap_or_else(|_| plain(StatusCode::BAD_GATEWAY, "The server's answer could not be passed on"));
@@ -455,10 +538,10 @@ index 830fca9bb..4d5dbb633 100644
  
  /// A file of an offline map package on the device for the shell's page `label` (`moqui_client::packages::serve`): one
 diff --git a/crates/moqui-client-tauri/src/scheme_tests.rs b/crates/moqui-client-tauri/src/scheme_tests.rs
-index f6690cbf0..d84ae72d1 100644
+index f6690cbf0..d21e1b2d9 100644
 --- a/crates/moqui-client-tauri/src/scheme_tests.rs
 +++ b/crates/moqui-client-tauri/src/scheme_tests.rs
-@@ -311,3 +311,79 @@ fn a_servers_policy_with_no_script_policy_is_kept_in_the_page() {
+@@ -311,3 +311,93 @@ fn a_servers_policy_with_no_script_policy_is_kept_in_the_page() {
          "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"form-action 'self' https://sso.example.com/?a=1&amp;b=&quot;2&quot;\"><meta http-equiv=\"Content-Security-Policy\" content=\"upgrade-insecure-requests\"></head></html>"
      );
  }
@@ -485,13 +568,27 @@ index f6690cbf0..d84ae72d1 100644
 +            &super::NoHooks,
 +        )
 +    };
-+    assert_eq!(load().status(), 502);
++    let incomplete = load();
++    if crate::saved::packaged("/start") {
++        assert_eq!(incomplete.status(), 200);
++        assert!(!String::from_utf8_lossy(incomplete.body()).contains("token-secret"));
++        assert!(String::from_utf8_lossy(incomplete.body()).contains("?v=apk-"));
++    } else {
++        assert_eq!(incomplete.status(), 502);
++    }
 +    let script = tauri::http::Response::builder()
 +        .header("Content-Type", "text/javascript")
 +        .body(b"ready()".to_vec())
 +        .unwrap();
 +    save(&state.core, &account, "/app.js?v=1", Kind::Asset, &script);
-+    assert_eq!(load().status(), 502);
++    let incomplete = load();
++    if crate::saved::packaged("/start") {
++        assert_eq!(incomplete.status(), 200);
++        assert!(!String::from_utf8_lossy(incomplete.body()).contains("token-secret"));
++        assert!(String::from_utf8_lossy(incomplete.body()).contains("?v=apk-"));
++    } else {
++        assert_eq!(incomplete.status(), 502);
++    }
 +    save(&state.core, &account, "/app.js?v=2", Kind::Asset, &script);
 +    let reply = load();
 +    assert_eq!(reply.status(), 200);
@@ -876,6 +973,21 @@ index b7a41ab3d..eed728cb3 100644
 +.m-shell-sign-in .q-radio { min-height: 36px; }
 +.m-shell-sign-in .text-caption { line-height: 1.45; }
 +.m-shell-starting { margin: 0; height: 100dvh; }
+diff --git a/crates/moqui-mobile/gen/android/app/proguard-rules.pro b/crates/moqui-mobile/gen/android/app/proguard-rules.pro
+index 7be3d4284..71edd75c8 100644
+--- a/crates/moqui-mobile/gen/android/app/proguard-rules.pro
++++ b/crates/moqui-mobile/gen/android/app/proguard-rules.pro
+@@ -115,3 +115,10 @@
+     public <init>(android.content.Context, androidx.work.WorkerParameters);
+     public static void start(android.content.Context);
+ }
++
++# The native runtime looks up this method by name and descriptor at startup.
++# Keep it even when the generated Tauri rules are absent from the build stage.
++-keep class org.moqui.mobile.TauriActivity {
++    public app.tauri.plugin.PluginManager getPluginManager();
++}
++-keepnames class app.tauri.plugin.PluginManager
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java
 new file mode 100644
 index 000000000..fdab3eee1
@@ -1209,8 +1321,50 @@ index 8ef0d4159..cb527449e 100644
              storageScope: String(page.storageScope || ""),
              openInShell: (path) => ask("open_in_shell", { path: String(path || "") }),
              openExternal: (url) => ask("open_external", { url: String(url || "") }),
+diff --git a/scripts/moq/check-android-entry.py b/scripts/moq/check-android-entry.py
+new file mode 100644
+index 000000000..5d9a093eb
+--- /dev/null
++++ b/scripts/moq/check-android-entry.py
+@@ -0,0 +1,36 @@
++#!/usr/bin/env python3
++"""Verify the release DEX after shrinking. Rust requests these exact Java names through JNI."""
++import os, re, subprocess, sys, tempfile, zipfile
++from pathlib import Path
++
++def verify(apk):
++    sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Android/Sdk"))
++    tools = sorted((sdk / "build-tools").glob("*/dexdump"))
++    if not tools:
++        raise SystemExit("Android build-tools with dexdump required")
++    classes = {}
++    with tempfile.TemporaryDirectory() as temp, zipfile.ZipFile(apk) as archive:
++        for name in archive.namelist():
++            if not re.fullmatch(r"classes[0-9]*\.dex", name):
++                continue
++            dex = archive.extract(name, temp)
++            dump = subprocess.check_output([tools[-1], dex], text=True, errors="replace")
++            for part in dump.split("Class descriptor  : ")[1:]:
++                descriptor = part.splitlines()[0].strip("' ")
++                if descriptor in ("Lorg/moqui/mobile/MainActivity;", "Lorg/moqui/mobile/TauriActivity;",
++                                  "Lapp/tauri/plugin/PluginManager;"):
++                    classes[descriptor] = part
++    main = classes.get("Lorg/moqui/mobile/MainActivity;", "")
++    parent = classes.get("Lorg/moqui/mobile/TauriActivity;", "")
++    if "Superclass        : 'Lorg/moqui/mobile/TauriActivity;'" not in main:
++        raise SystemExit("Unexpected Android activity inheritance")
++    match = re.search(r"name\s+: 'getPluginManager'\s+type\s+: '\(\)Lapp/tauri/plugin/PluginManager;'\s+access\s+: (0x[0-9A-Fa-f]+)", parent)
++    if not match or int(match[1], 16) & 0x409 != 1 or "Lapp/tauri/plugin/PluginManager;" not in classes:
++        raise SystemExit("Missing public instance method getPluginManager()Lapp/tauri/plugin/PluginManager;")
++    print(Path(apk).name, "Android JNI entry passed")
++
++if __name__ == "__main__":
++    if not sys.argv[1:]:
++        raise SystemExit("Provide a release APK")
++    for path in sys.argv[1:]:
++        verify(path)
 diff --git a/scripts/moq/desktop.sh b/scripts/moq/desktop.sh
-index ef150a9a6..618d3a228 100644
+index ef150a9a6..ef8fba4b3 100644
 --- a/scripts/moq/desktop.sh
 +++ b/scripts/moq/desktop.sh
 @@ -366,6 +366,18 @@ task_android() {
@@ -1232,3 +1386,66 @@ index ef150a9a6..618d3a228 100644
      if [ "$command" = dev ]; then
          local adb=$ANDROID_HOME/platform-tools/adb serial
          serial=$(android_emulator_serial "$adb")
+@@ -422,6 +434,13 @@ task_android() {
+     fi
+     (cd "$app" && run_cmd cargo tauri android "$command" ${args[@]+"${args[@]}"} \
+         ${tauri_args[@]+"${tauri_args[@]}"}) || die "cargo tauri android $command failed"
++    if [ "$command" = build ] && [ -n "$release" ]; then
++        local apk
++        for apk in "$app"/gen/android/app/build/outputs/apk/*/release/*.apk; do
++            [ -f "$apk" ] || continue
++            python3 "$ROOT/scripts/moq/check-android-entry.py" "$apk" || die "Android entry verification failed"
++        done
++    fi
+ }
+ 
+ # A build without --phone ($1 the app's crate directory) after a --phone one or scripts/check-android.sh: gen/android's
+diff --git a/scripts/moq/offline-bundle.py b/scripts/moq/offline-bundle.py
+new file mode 100644
+index 000000000..d6b2e2dbc
+--- /dev/null
++++ b/scripts/moq/offline-bundle.py
+@@ -0,0 +1,43 @@
++#!/usr/bin/env python3
++"""Build the immutable, credential-free first version of a standalone Android app."""
++import hashlib, html, json, os, re, sys
++from pathlib import Path
++template, prefix, title, *roots = sys.argv[1:]
++page = Path(template).read_text()
++page = page.replace('${ec.web.sessionToken}', '').replace('${ec.user.userId || ""}', '@@LOCAL_USER@@')
++page = re.sub(r'\$\{ec\.factory\.getConfValue\("[^"]+@menu-title"\)\}', lambda _: html.escape(title), page)
++if '${' in page or '<meta name="moquiSessionToken" content="">' not in page:
++    raise SystemExit('Unexpected dynamic content in standalone template')
++mime = {'.js':'text/javascript', '.css':'text/css', '.png':'image/png', '.svg':'image/svg+xml'}
++assets = {}
++fingerprint = hashlib.sha256(page.encode())
++refs = re.findall(r'(?:src|href)="(/[^"]+)"', page)
++for path in os.environ['MOQUI_SAVED_ASSETS'].split():
++    if not path.startswith(prefix) or '..' in path or not re.fullmatch(r'/[\w./-]+', path):
++        raise SystemExit('Unexpected asset '+path)
++    matches = [Path(d)/path[len(prefix):] for d in roots if (Path(d)/path[len(prefix):]).is_file()]
++    if len(matches) != 1: raise SystemExit('Missing or ambiguous file '+path)
++    file = matches[0].resolve()
++    data = file.read_bytes()
++    if not data: raise SystemExit('Empty file '+path)
++    fingerprint.update(path.encode()+b'\0'+data)
++    for url in set(refs):
++        if url.split('?')[0] == path:
++            assets[url] = (mime[file.suffix],file)
++for url in re.findall(r'<(?:script [^>]*?src|link rel="stylesheet" href)="([^"]+)"',page):
++    if url not in assets: raise SystemExit('Startup asset missing '+url)
++digest = fingerprint.hexdigest()
++versions = [(url.split("?v=")[0],int(url.split("?v=")[1])) for url in assets if "?v=" in url and url.split("?v=")[1].isdigit()]
++out = Path(os.environ.get('MOQUI_BUNDLE_DIR',str(Path(roots[0]).resolve()/'target'/'offline')))/digest
++out.mkdir(parents=True,exist_ok=True)
++lines = []
++for url,(kind,file) in sorted(assets.items()):
++    # Give embedded dependencies a distinct identity from server releases, even for reused version strings.
++    local = url.split('?')[0]+'?v=apk-'+digest
++    page = page.replace('"'+url+'"','"'+local+'"')
++    lines.append('('+json.dumps(local)+',"'+kind+'",include_bytes!('+json.dumps(str(file))+')),')
++(out/'index.html').write_text(page)
++(out/'bundle.rs').write_text('pub const VERSION:&str="'+digest+'";\npub const HTML:&str=include_str!("index.html");\npub const FILES:&[(&str,&str,&[u8])]=&[\n'+'\n'.join(lines)+'\n];\n')
++with (out/'bundle.rs').open('a') as target:
++    target.write('pub const FLOOR:&[(&str,u64)]=&['+','.join('('+json.dumps(path)+','+str(v)+')' for path,v in versions)+'];\n')
++print(out/'bundle.rs')

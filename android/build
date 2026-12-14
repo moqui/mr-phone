@@ -56,6 +56,8 @@ export MOQUI_SAVED_QUERY_KEYS='view folder pageIndex beforeDate' MOQUI_SAVED_EMP
 export MOQUI_SAVED_PAGES='/phone /contacts /phone?tab=calls'
 export MOQUI_SAVED_ASSETS='/mr-phone/mobile.css /mr-phone/mobile.js /mr-phone/phone.svg'
 export MOQUI_SAVED_READS='/phone/rows /contacts/rows'
+MOQUI_OFFLINE_BUNDLE=$(MOQUI_BUNDLE_DIR="$PWD/target/offline-ui" python3 "$PWD/scripts/moq/offline-bundle.py" "$directory/../screen/Mobile/index.html.fancy" /mr-phone/ "MR Phone" "$directory/../icons")
+export MOQUI_OFFLINE_BUNDLE
 export MOQUI_CLIENT_CONF="$directory/phone.xml"
 if [[ -z "${MOQUI_ANDROID_RES:-}" ]]; then
     export MOQUI_ANDROID_RES="$PWD/target/android-launcher/phone"
