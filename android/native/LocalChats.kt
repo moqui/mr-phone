@@ -20,12 +20,14 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.Executors
 
-/** A foreground view of the Android SMS store. No server, local copy or notification access. */
+/** Local Android texts, carrier RCS and opt-in notification previews. SIM sync runs in the signed-in shell. */
 class LocalChats(private val host: PhoneHomeActivity, private val options: (View) -> Unit,
-                 private val chatSettings: () -> Unit, private val carrierReady: () -> Boolean, private val carrier: (String) -> Unit) {
+                 private val chatSettings: () -> Unit, private val rcs: RcsInbox?,
+                 private val carrier: (String) -> Unit, private val preview: (String, String) -> Unit,
+                 private val connectPreviews: () -> Unit) {
     private data class Person(val name: String, val number: String)
     private data class Row(val id: Long, val number: String, val text: String, val time: Long, val type: Int,
-                           val members: List<String> = emptyList(), val sender: String = number)
+                           val members: List<String> = emptyList(), val sender: String = number, val parts: List<ChatPart> = emptyList())
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private lateinit var panel: LinearLayout
@@ -37,8 +39,17 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
     private var picking = false
     private var visible = false
     private var observing = false
-    private var generation = 0
+    @Volatile private var generation = 0
+    private val mediaWorker = Executors.newSingleThreadExecutor()
+    private var carrierChats = emptyList<ChatPreview>()
+    private var shown = emptyList<Row>()
+    private var loading = true
+    private var problem = ""
+    private fun redrawInbox() {
+        if (visible && peer == null && !picking) renderRows?.invoke(shown)
+    }
     private var limit = 100
+    private var category = "All"
     private var query = ""
     private val searchUpdate = Runnable { if (visible && !picking && peer == null) load() }
     private val drafts = mutableMapOf<String, String>()
@@ -84,12 +95,16 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         peer = number
         picking = false
         query = ""
+        category = "All"
         limit = 100
         renderRows = null
-        host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         resume()
     }
     fun pause() {
+        if (visible) {
+            DeviceMessages.observe(null)
+            rcs?.watch(null, carrier)
+        }
         visible = false
         generation++
         main.removeCallbacks(update)
@@ -106,15 +121,19 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         people = emptyList()
         names = emptyMap()
         threads = emptyList()
-        host.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        shown = emptyList()
+        carrierChats = emptyList()
+        problem = ""
+        loading = true
     }
-    fun close() { leave(); worker.shutdownNow(); drafts.clear() }
+    fun close() { leave(); worker.shutdownNow(); mediaWorker.shutdownNow(); drafts.clear() }
     fun back(): Boolean {
-        if (peer == null && !picking) return false
+        if (peer == null && !picking && category == "All" && query.isEmpty()) return false
         selectedRow = null
         peer = null
         picking = false
         query = ""
+        category = "All"
         limit = 100
         renderRows = null
         resume()
@@ -122,7 +141,9 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
     }
     fun resume() {
         visible = true
-        if (!allowed(Manifest.permission.READ_SMS)) {
+        val canRead = allowed(Manifest.permission.READ_SMS)
+        val connected = rcs?.linked == true || (DeviceMessages.enabled(host) && DeviceMessages.granted(host))
+        if (!canRead && !connected) {
             renderRows = null
             panel.removeAllViews()
             with(host) {
@@ -137,11 +158,25 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 welcome(panel, "Chats", "Your messages", "Read texts from this phone. Your default messaging app stays the same.",
                     primary(if (blocked) "Allow SMS in Settings" else "Show messages") {
                         if (blocked) settings() else ask()
-                    })
+                    }, button("Google Messages previews") { connectPreviews() })
             }
             return
         }
-        if (!observing) {
+        if (!canRead) {
+            generation++
+            peer = null
+            picking = false
+            selectedRow = null
+            threads = emptyList()
+            shown = emptyList()
+            problem = ""
+            loading = false
+            renderRows = null
+        }
+        if (rcs?.linked == true) rcs.watch({ carrierChats = it; redrawInbox() }, carrier)
+        else carrierChats = emptyList()
+        if (DeviceMessages.enabled(host)) DeviceMessages.observe { redrawInbox() }
+        if (canRead && !observing) {
             host.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
             host.contentResolver.registerContentObserver(Telephony.Mms.CONTENT_URI, true, observer)
             observing = true
@@ -154,29 +189,34 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         val target = peer
         if (target == null) inbox() else thread(target)
     }
-    private fun multimedia(thread: Long?, target: String?, count: Int, term: String): List<Row> {
+    private fun multimedia(thread: Long?, target: String?, count: Int, term: String, ticket: Int, filter: String): List<Row> {
         val out = mutableListOf<Row>()
         val seen = mutableSetOf<Long>()
         val where = "msg_box IN (1,2,4,5) AND m_type IN (128,132)" + if (thread == null) "" else " AND thread_id = ?"
         host.contentResolver.query(Telephony.Mms.CONTENT_URI, arrayOf("_id","thread_id"), where,
             thread?.let { arrayOf(it.toString()) }, "date DESC, _id DESC")?.use { c ->
-            while (out.size < count && c.moveToNext()) {
+            while (ticket == generation && out.size < count && c.moveToNext()) {
                 val id = c.getLong(1)
-                if (target == null && id in seen) continue
+                if (target == null && filter == "All" && term.isBlank() && id > 0 && id in seen) continue
                 val item = runCatching { SimProvider.rowJson(host, "mms", c.getLong(0)) }.getOrNull() ?: continue
                 val recipients = item.optJSONArray("recipients") ?: continue
                 val members = (0 until recipients.length()).mapNotNull { number(recipients.getJSONObject(it).optString("raw")) }.distinct()
                 if (members.isEmpty() || members.size != recipients.length()) continue
                 val raw = members.singleOrNull() ?: "mms:$id"
                 if (target != null && key(raw) != key(target)) continue
-                val type = item.optJSONArray("parts")?.optJSONObject(0)?.optString("contentType").orEmpty()
-                val body = item.optString("text").ifBlank {
-                    when (type.substringBefore('/')) { "image" -> "Photo"; "audio" -> "Audio"; "video" -> "Video"; else -> "Attachment" }
+                val data = item.optJSONArray("parts")
+                val parts = (0 until (data?.length() ?: 0)).mapNotNull { pos ->
+                    val part = data?.optJSONObject(pos) ?: return@mapNotNull null
+                    val type = part.optString("contentType").substringBefore(';').lowercase()
+                    val partId = part.optLong("partId")
+                    if (partId <= 0 || type in listOf("application/smil", "text/plain")) return@mapNotNull null
+                    ChatPart(partId, type, part.optString("name"))
                 }
-                if (term.isNotEmpty() && !body.contains(term, true) && !raw.contains(term)) continue
+                val body = item.optString("text").ifBlank { parts.firstOrNull()?.description ?: "Attachment" }
+                if (!matchesMedia(filter, term, body + " " + raw, parts)) continue
                 val sender = item.optJSONObject("sender")?.optString("raw").orEmpty()
                 val kind = when (item.optString("status")) { "failed" -> 5; "sending" -> 4; else -> if (item.optBoolean("outgoing")) 2 else 1 }
-                out.add(Row(id, raw, body, item.optLong("date"), kind, members, sender.ifBlank { members.singleOrNull() ?: "Unknown sender" }))
+                out.add(Row(id, raw, body, item.optLong("date"), kind, members, sender.ifBlank { members.singleOrNull() ?: "Unknown sender" }, parts))
                 seen.add(id)
             }
         }
@@ -188,16 +228,41 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         val ticket = ++generation
         val target = peer
         val count = limit
+        loading = true
         val term = if (!picking && target == null) query.trim() else ""
+        val filterKind = if (target == null && !picking) category else "All"
+        val searching = filterKind != "All" || term.isNotEmpty()
         val known = threads
         val selected = selectedRow
+        val thread = (selected?.id ?: target?.let { t -> known.find { key(it.number) == key(t) }?.id })?.takeIf { it > 0 }
+        var sms: List<Row>? = null
+        var media: List<Row>? = null
+        val failures = mutableListOf<String>()
+        fun display() {
+            if (!visible || generation != ticket) return
+            loading = sms == null || media == null
+            problem = failures.joinToString(" and ")
+            val merged = (sms.orEmpty() + media.orEmpty()).sortedByDescending { it.time }
+            val rows = (if (target == null && !searching) merged.distinctBy { if (it.id > 0) "t:${it.id}" else key(it.number) } else merged).take(count)
+            if (loading && rows.isEmpty() && failures.isEmpty()) return
+            if (target == null && !searching) threads = rows
+            shown = rows
+            renderRows?.invoke(shown)
+        }
+        mediaWorker.execute {
+            if (ticket != generation) return@execute
+            val result = runCatching { multimedia(thread, target, count, term, ticket, filterKind) }
+            main.post {
+                media = result.getOrElse { failures.add("MMS"); emptyList() }
+                display()
+            }
+        }
         worker.execute {
-            val contacts = runCatching { readPeople() }.getOrDefault(emptyList())
-            val index = contacts.associate { key(it.number) to it.name }
+            if (ticket != generation) return@execute
             val result = runCatching {
                 val rows = mutableListOf<Row>()
-                val seen = mutableSetOf<Long>()
-                val thread = selected?.id ?: target?.let { t -> known.find { key(it.number) == key(t) }?.id }
+                if (filterKind != "Links" && filterKind != "All") return@runCatching rows
+                val seen = mutableSetOf<String>()
                 val filter = when {
                     term.isNotEmpty() -> " AND (instr(lower(body),lower(?)) > 0 OR instr(address,?) > 0)"
                     target == null -> ""
@@ -208,27 +273,33 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 host.contentResolver.query(Telephony.Sms.CONTENT_URI,
                     arrayOf("thread_id", "address", "body", "date", "type"),
                     "type IN (1,2,4,5,6)$filter", args, "date DESC, _id DESC")?.use { c ->
-                    while (rows.size < count && c.moveToNext()) {
+                    while (ticket == generation && rows.size < count && c.moveToNext()) {
                         val raw = c.getString(1)?.trim().orEmpty()
-                        if (raw.isEmpty() || (target == null && !seen.add(c.getLong(0)))) continue
+                        if (filterKind == "Links" && !matchesMedia("Links", "", c.getString(2).orEmpty(), emptyList())) continue
+                        if (raw.isEmpty() || (target == null && !searching && !seen.add(if (c.getLong(0) > 0) "t:${c.getLong(0)}" else key(raw)))) continue
                         if (target != null && key(raw) != key(target)) continue
                         rows.add(Row(c.getLong(0), raw, c.getString(2).orEmpty(), c.getLong(3), c.getInt(4)))
                     }
                 } ?: error("SMS provider unavailable")
-                val media = runCatching { multimedia(thread, target, count, term) }.getOrDefault(emptyList())
-                val merged = (rows + media).sortedByDescending { it.time }
-                (if (target == null) merged.distinctBy { it.id } else merged).take(count)
+                rows
             }
-            host.runOnUiThread {
-                if (!visible || generation != ticket) return@runOnUiThread
-                people = contacts
+            main.post {
+                sms = result.getOrElse { failures.add("SMS"); emptyList() }
+                display()
+            }
+            if (ticket != generation) return@execute
+            val contacts = runCatching { readPeople() }.getOrDefault(emptyList())
+            val index = contacts.associate { key(it.number) to it.name }
+            main.post {
+                if (!visible || generation != ticket) return@post
                 val oldTitle = selected?.let { title(it) } ?: target?.let { name(it) }
+                val changed = names != index || people != contacts
+                people = contacts
                 names = index
                 if (target != null && oldTitle != (selected?.let { title(it) } ?: name(target))) render()
-                result.onSuccess {
-                    if (target == null && term.isEmpty()) threads = it
-                    renderRows?.invoke(if (term.isEmpty()) it else (it + threads).distinctBy { row -> row.id })
-                }.onFailure { host.toast("Cannot read SMS. Check permissions in Settings.") }
+                if (changed) {
+                    if (picking) renderRows?.invoke(emptyList()) else display()
+                }
             }
         }
     }
@@ -237,6 +308,30 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         if (picking) panel.addView(topBar("New chat", lead = icon("Back", "Back to chats") { back() }), size())
         else panel.addView(topBar("Chats", icon("More", "Chat options") {}.apply { setOnClickListener { options(it) } }), size())
         panel.addView(search, size())
+        if (!picking) {
+            val chips = box(false)
+            val filters = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                visibility = View.GONE
+                addView(chips)
+            }
+            fun select(kind: String) {
+                category = kind
+                limit = 100
+                chips.removeAllViews()
+                for (choice in searchKinds) chips.addView(chip(choice, choice == category) {
+                    select(choice)
+                    loading = true
+                    renderRows?.invoke(emptyList())
+                    load()
+                })
+            }
+            select(category)
+            search.setOnFocusChangeListener { _, focused ->
+                filters.visibility = if (focused || category != "All" || query.isNotEmpty()) View.VISIBLE else View.GONE
+            }
+            panel.addView(filters, size())
+        }
         val list = box()
         val viewport = FrameLayout(this)
         val scroll = ScrollView(this).apply {
@@ -251,10 +346,11 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
             picking = false
             limit = 100
             query = ""
+            category = "All"
             render()
             load()
         }
-        if (!picking) {
+        if (!picking && allowed(Manifest.permission.READ_SMS)) {
             val start = primary("Start chat") {
                 picking = true
                 query = ""
@@ -284,24 +380,67 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
             if (picking && !allowed(Manifest.permission.READ_CONTACTS)) {
                 list.addView(button("Show contacts") { requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 72) }, size())
             }
+            val chats = mutableListOf<ChatPreview>()
+            if (!picking) {
+                for (chat in carrierChats) {
+                    val match = chat.history.lastOrNull { matchesMedia(category, q, it, emptyList()) }
+                    if (match != null || (category == "All" && chat.title.contains(q, true)))
+                        chats.add(chat.copy(text = if (match != null) "RCS · $match" else chat.text))
+                }
+                if (DeviceMessages.enabled(host) && DeviceMessages.granted(host)) {
+                    DeviceMessages.chats().filter { it.identified }.forEach { chat ->
+                        val match = chat.messages.lastOrNull { matchesMedia(category, q, it.text, emptyList()) }
+                        val text = (match ?: chat.messages.lastOrNull())?.text.orEmpty()
+                        if ((category == "All" && chat.title.contains(q, true)) || match != null)
+                            chats.add(ChatPreview(chat.title, "Google Messages · " + text,
+                            chat.updated) { preview(chat.key, chat.title) })
+                    }
+                }
+                if (problem.isNotEmpty()) list.addView(notice("Could not read $problem.", "Retry") { load() }, size())
+            }
             if (!picking) for (row in rows) {
                 val title = title(row)
-                if (!title.contains(q, true) && !row.number.contains(q) && !row.text.contains(q, true)) continue
-                val time = DateUtils.formatDateTime(this, row.time, if (DateUtils.isToday(row.time))
-                    DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
+                if (!matchesMedia(category, q, row.text + " " + row.number, row.parts) &&
+                    !(category == "All" && title.contains(q, true))) continue
                 val prefix = when (row.type) { 1 -> ""; 5 -> "Failed · "; else -> "You: " }
-                list.addView(chatRow(title, prefix + row.text, time) { openThread(row.number, row) }, size())
+                val route = if (row.members.isEmpty()) "SMS" else "MMS"
+                chats.add(ChatPreview(title, "$route · " + prefix + row.text, row.time, parts = row.parts) { openThread(row.number, row) })
             }
-            if (picking || q.isNotEmpty()) {
+            for (chat in chats.sortedByDescending { it.time }) {
+                val time = DateUtils.formatDateTime(this, chat.time, if (DateUtils.isToday(chat.time))
+                    DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
+                list.addView(chatRow(chat.title, chat.text, time, chat.open), size())
+                if (q.isNotEmpty() || category != "All") chat.parts.filter {
+                    category == "All" || it.category == category
+                }.forEach { attachment(it, list, Gravity.START) }
+            }
+            if (picking || (category == "All" && q.isNotEmpty())) {
                 people.asSequence().filter { it.name.contains(q, true) || it.number.contains(q) }.take(80).forEach { p ->
                     list.addView(chatRow(p.name, p.number, "") { openThread(p.number) }, size())
                 }
             }
-            if (list.childCount == 0) list.addView(caption(if (q.isNotEmpty()) "No matches" else if (picking) "Enter a phone number" else "No texts yet"), size())
+            if (!allowed(Manifest.permission.READ_SMS)) {
+                list.addView(notice("Allow SMS access to see texts on this phone.", "Settings") { settings() }, size())
+            }
+            if (list.childCount == 0) {
+                list.addView(caption(when {
+                    picking -> "Enter a phone number"
+                    loading -> "Loading messages…"
+                    q.isNotEmpty() || category != "All" -> "No matches"
+                    else -> "No messages found on this phone. Older Google Messages RCS chats stay in Google Messages."
+                }), size())
+                if (!picking && !loading && q.isEmpty() && category == "All") {
+                    list.addView(button("Refresh messages") { load() }, size())
+                    list.addView(button("Google Messages previews") { connectPreviews() }, size())
+                    list.addView(button("Settings") { chatSettings() }, size())
+                }
+            }
             if (!picking && rows.size == limit) list.addView(button("Older chats") { limit += 100; load() }, size())
         }
         search.doAfterTextChanged {
             query = it.toString()
+            limit = 100
+            loading = allowed(Manifest.permission.READ_SMS)
             main.removeCallbacks(searchUpdate)
             renderRows?.invoke(threads)
             if (!picking) main.postDelayed(searchUpdate, 200)
@@ -319,7 +458,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         val input = messageField("Text message · $route")
         val actions = when {
             address == null -> emptyArray<View>()
-            carrierReady() -> arrayOf<View>(button("RCS") { carrier(address) })
+            rcs?.linked == true -> arrayOf<View>(button("RCS") { carrier(address) })
             else -> arrayOf<View>(icon("More", "Conversation options") {}.apply {
                 setOnClickListener { anchor ->
                     val menu = PopupMenu(host, anchor)
@@ -351,8 +490,13 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
             val y = scroll.scrollY
             list.removeAllViews()
             bubbles(list, rows.asReversed().map {
-                Bubble(it.text, it.type != 1, name(it.sender), it.time, when (it.type) { 5 -> "Failed"; 4,6 -> "Sending…"; else -> "" })
+                Bubble(it.text, it.type != 1, name(it.sender), it.time, when (it.type) { 5 -> "Failed"; 4,6 -> "Sending…"; else -> "" }, parts = it.parts)
             }, title, input, route)
+            if (rows.isEmpty()) list.addView(caption(when {
+                problem.isNotEmpty() -> "Could not read $problem. Check app permissions."
+                loading -> "Loading messages…"
+                else -> "No SMS or MMS here. Check Google Messages for past RCS chats."
+            }), size())
             if (rows.size == limit) list.addView(button("Earlier messages") { limit += 100; load() }, 0, size())
             if (first || bottom) scroll.toEnd() else scroll.post { scroll.scrollTo(0, y + list.height - old) }
             first = false

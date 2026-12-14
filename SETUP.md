@@ -4,11 +4,16 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
 
 - Open **Chats**. Allow SMS access when Android asks. You can keep your default messaging app.
   Tap **Start chat** to choose a contact or enter a number. **Send SMS** uses the default SMS SIM. Carrier charges may apply.
-  Chats reads SMS and MMS from Android. Google Messages RCS history stays in Google Messages.
+  Chats reads SMS and MMS from Android. It also lists active Google Messages previews and connected carrier RCS conversations by time.
+  Tap a row to reply through its source. Google Messages RCS history stays in Google Messages.
+  Screenshots and screen sharing can include message text. The companion key, advanced SIM settings and carrier code dialogs block capture.
   Tap **Chat options → Show contact names** if names are missing. Allow access to contacts.
   Hold a message and choose an emoji. Review the quoted reply and tap Send. The composer shows the transport.
   MR Phone puts a badge on a unique matching message. Other apps may show the reaction as text.
-  MMS shows text and attachment labels. Check the recipients before sending a group MMS. Carrier charges may apply.
+  Tap **Search messages** for Photos, Videos, Audio, Files and Links. Search local MMS by filename, type or caption.
+  Photos have thumbnails. Tap an attachment to choose a viewer. MR Phone copies that part to private cache for the viewer.
+  The viewer can read that file. The viewer limit is 32 MiB. Search does not read words inside images or documents.
+  Check the recipients before sending a group MMS. Carrier charges may apply.
   If Android restricts SMS access, use **Chat options → Settings** to open Google Messages or set up previews.
 - Open **Keypad** to enter a number. Until you change defaults, **Call** opens your current dialer.
 - Open **Contacts → Show my contacts**. Allow access to Android Contacts.
@@ -31,6 +36,24 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
   Use Google Messages directly if you need to confirm encryption or exclude SMS.
 - Open **Chats → Chat options → Settings → MR chats** for the server features below. For a separate server copy of contacts,
   export a vCard from Android Contacts, then use the server's **Contacts → Add contact → Import** form.
+
+## Texts on the server
+
+Android keeps the local SMS and MMS records. The optional account sync stores a second copy on your server.
+The server can read synced messages and pictures. This excludes carrier RCS and Google Messages notification previews.
+
+**Changing the default texting app can turn off Google Messages RCS.** Keep Google Messages as default if you depend on it.
+The SIM sync needs MR Phone as default. Use the following steps only if you accept that change.
+
+1. Open **Chats → Chat options → Settings → Texts on the server → Open server app**.
+2. Sign in to your own server. Open the account menu and select **Notifications on this device**.
+3. Under **Default texting app**, select **Make default** if needed. Confirm the change in Android.
+4. Under **Texts on the server**, select **Turn on**. Check the destination account before confirming.
+5. Supply the SIM number if Android cannot read it. Check a known conversation on the server after import.
+6. Use **Search** in MR chats to search server rooms by person, words, date and media type.
+
+Use **Import again** to repeat an interrupted import. To stop sync, select **Turn off** and choose whether to keep the server rooms.
+The native Chats list reads Android messages locally. Server search runs separately in MR chats.
 
 ## Experimental carrier RCS
 

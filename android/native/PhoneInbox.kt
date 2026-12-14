@@ -9,7 +9,6 @@ import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
-import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
@@ -21,7 +20,17 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
     private val desktop = LinkedMessages(host) { phone() }
     private val rcs = RcsFeature.create(host)
     private var localOpen = true
-    private val local = LocalChats(host, { options(it) }, { chatSettings() }, { rcs?.linked == true }) { number -> openRcs(number) }
+    private val local = LocalChats(host, { options(it) }, { chatSettings() }, rcs, { openRcs(it) },
+        { key, name ->
+            localPreview(key, name)
+        }, { previews() })
+
+    private fun localPreview(key: String, name: String) {
+        local.leave()
+        localOpen = false
+        if (DeviceMessages.chats().any { it.key == key && it.identified }) conversation(key, name)
+        resume()
+    }
     private lateinit var panel: LinearLayout
     private var active = false
     private var linked = false
@@ -90,7 +99,6 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
     private fun reset() {
         current = null
         redraw = null
-        host.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
     fun back(): Boolean {
         if (localOpen) return local.back()
@@ -124,14 +132,12 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         DeviceMessages.observe(null)
         reset()
         linked = true
-        host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         desktop.show(panel)
     }
     private fun refresh() {
         if (!active || linked || rcsOpen) return
         val ready = DeviceMessages.enabled(host) && DeviceMessages.granted(host)
         if (!ready) reset()
-        else host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val key = current
         if (key != null && DeviceMessages.chats().any { it.key == key && it.identified }) {
             redraw?.invoke()
@@ -188,7 +194,11 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
                 true
             }
         }
-        if (rcs?.linked == true) menu.menu.add("RCS chats").setOnMenuItemClickListener { openRcs(); true }
+        if (rcs != null) menu.menu.add("RCS chats").setOnMenuItemClickListener { openRcs(); true }
+        if (localOpen) {
+            menu.menu.add("Google Messages previews").setOnMenuItemClickListener { previews(); true }
+            menu.menu.add("Open Google Messages").setOnMenuItemClickListener { messagesApp(); true }
+        }
         if (!localOpen) menu.menu.add("SMS inbox").setOnMenuItemClickListener { returnToTexts(); true }
         menu.menu.add("Settings").setOnMenuItemClickListener { chatSettings(); true }
         if (!localOpen && DeviceMessages.enabled(this)) menu.menu.add("Turn off phone previews").setOnMenuItemClickListener {
@@ -199,10 +209,23 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         }
         menu.show()
     }
+    private fun syncSettings(): Unit = with(host) {
+        val role = if (org.moqui.simsms.SimRole.held(host)) "" else
+            "MR Phone must be the default texting app for sync. Switching can turn off Google Messages RCS.\n\n"
+        dialog(AlertDialog.Builder(this).setTitle("Texts on the server")
+            .setMessage(role + "Keep texts and pictures on this phone and save a copy on your server. " +
+                "This covers SIM SMS and MMS only. The server can read them.\n\n" +
+                "Sign in, open the account menu and choose Notifications on this device. " +
+                "Check Default texting app, then turn on Texts on the server for your account.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Open server app") { _, _ -> server() })
+    }
+
     private fun chatSettings(): Unit = with(host) {
         val entries = mutableListOf<Pair<String, () -> Unit>>()
         if (rcs != null) entries.add("RCS chats" to { openRcs() })
         if (localOpen) entries.add("Google Messages previews" to { previews() })
+        entries.add("Texts on the server" to { syncSettings() })
         entries.add("App permissions" to { settings() })
         entries.add("Open Google Messages" to { messagesApp() })
         entries.add("Desktop companion" to { linkDesktop() })

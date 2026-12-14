@@ -8,10 +8,14 @@ One Android app for [MR Moqui](https://github.com/moqui/mr-moqui). Open local ca
 
 The app opens on **Chats**. The tabs run left to right in this order.
 
-- **Chats** reads SMS and MMS conversations directly from Android after permission. Search by name, number or text.
+- **Chats** reads SMS and MMS conversations directly from Android after permission. Search by name, number, text or MMS filename.
+  Tap search to filter photos, videos, audio, files and links. Open an attachment with an Android viewer.
   Use **Start chat** or select **Send message** from a contact. The SMS composer sends through your default SMS SIM.
   Hold a message to react, reply or copy. Reactions use quoted text so other clients can read them.
-  Use **RCS** to open the separate experimental carrier client. Google Messages RCS history is private to that app.
+  Chats also lists active Google Messages previews when enabled and messages from the connected experimental carrier RCS client.
+  Google Messages RCS history is private to that app.
+  For an optional server copy of SIM SMS and MMS, see [server sync](SETUP.md#texts-on-the-server).
+  Changing the default SMS app can turn off Google Messages RCS.
 - **Chats → Chat options → Settings → Google Messages previews → Connect Google Messages** shows active notification previews on this phone.
   Reply inside MR Phone when Google Messages provides a Reply action. No desktop or server is required.
   Google Messages controls RCS and SMS. Open Google Messages for full history and new recipients.
@@ -69,7 +73,7 @@ git -C str0m checkout 5f2183ce7c67117cd1960dfeb11bed11fc188b66
 addons="$PWD/mr-moqui/runtime/components/addon"
 git clone https://github.com/moqui/mr-mantle.git "$addons/mr-mantle"
 git -C "$addons/mr-mantle" checkout 236601f3b962e681cf2f867af2a897d95d62aa78
-git clone --branch v0.1.8 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
+git clone --branch v0.1.9 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
 git -C str0m apply "$addons/mr-phone/source/str0m.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/mr-moqui.patch"
 cd "$addons/mr-phone"

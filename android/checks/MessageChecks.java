@@ -7,19 +7,24 @@ import org.moqui.mobile.MmsText;
 // Run with the Android release Kotlin classes, kotlin-stdlib and android.jar on the classpath.
 class MessageChecks {
     static Bubble message(String text, boolean mine) {
-        return new Bubble(text, mine, mine ? "Me" : "Avery", 1L, "", Map.of());
+        return new Bubble(text, mine, mine ? "Me" : "Avery", 1L, "", Map.of(), List.of());
     }
     static void check(boolean condition) {
         if (!condition) throw new AssertionError();
     }
     public static void main(String[] args) {
+        var photo = new org.moqui.mobile.ChatPart(1L, "image/jpeg", "holiday.jpg");
+        check(org.moqui.mobile.ChatMediaKt.matchesMedia("Photos", "HOLIDAY", "", List.of(photo)));
+        check(!org.moqui.mobile.ChatMediaKt.matchesMedia("Videos", "", "", List.of(photo)));
+        check(org.moqui.mobile.ChatMediaKt.matchesMedia("Links", "example", "https://example.org", List.of()));
+        check(!org.moqui.mobile.ChatMediaKt.matchesMedia("Links", "", "plain text", List.of()));
         var original = message("See you at noon", false);
         var reply = message("Added 👍 to “See you at noon”", true);
         var pair = MessageActionsKt.withReactions(List.of(original, reply));
         check(pair.size() == 1 && "👍".equals(pair.get(0).getReactions().get("You")));
         check(MessageActionsKt.withReactions(List.of(reply)).size() == 1);
         check(MessageActionsKt.withReactions(List.of(original, original, reply)).size() == 3);
-        var failed = new Bubble(reply.getText(), true, "Me", 2L, "Failed", Map.of());
+        var failed = new Bubble(reply.getText(), true, "Me", 2L, "Failed", Map.of(), List.of());
         check(MessageActionsKt.withReactions(List.of(original, failed)).size() == 2);
         var numbers = List.of("+12025550146", "+12025550147");
         byte[] packet = MmsText.INSTANCE.encode(numbers, reply.getText(), "test");

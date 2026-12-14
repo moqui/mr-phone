@@ -3,7 +3,11 @@ package org.moqui.mobile
 import android.widget.LinearLayout
 
 /** Optional on-device RCS client (compiled in only when built with the `rcs` framework flag). */
+data class ChatPreview(val title: String, val text: String, val time: Long,
+    val history: List<String> = emptyList(), val parts: List<ChatPart> = emptyList(), val open: () -> Unit)
+
 interface RcsInbox {
+    fun watch(listener: ((List<ChatPreview>) -> Unit)?, open: (String) -> Unit)
     val linked: Boolean
     fun show(container: LinearLayout)
     fun compose(number: String)

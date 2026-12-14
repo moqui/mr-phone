@@ -416,7 +416,7 @@ fun PhoneHomeActivity.paintAvatar(view: TextView, name: String) {
 }
 
 /** One message line for the bubble list. */
-data class Bubble(val text: String, val mine: Boolean, val sender: String = "", val time: Long = 0, val status: String = "", val reactions: Map<String,String> = emptyMap())
+data class Bubble(val text: String, val mine: Boolean, val sender: String = "", val time: Long = 0, val status: String = "", val reactions: Map<String,String> = emptyMap(), val parts: List<ChatPart> = emptyList())
 
 /**
  * Messages as grouped bubbles. A run of messages from one sender shares tight spacing and narrow inner corners;
@@ -463,6 +463,7 @@ fun PhoneHomeActivity.bubbles(list: LinearLayout, messages: List<Bubble>, chatNa
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = -dp(7) })
             list.addView(stack, layout)
         }
+        m.parts.forEach { attachment(it, list, side) }
         val stamp = listOfNotNull(
             if (m.time > 0) android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(m.time)) else null,
             m.status.takeIf { m.mine && it.isNotBlank() }

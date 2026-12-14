@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.view.Gravity
 import android.view.View
-import android.view.WindowManager
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -50,7 +49,6 @@ internal fun PhoneHomeActivity.messageActions(bubble: Bubble, input: EditText?, 
     }
     val dialog = dialog(AlertDialog.Builder(this).setView(sheet))
     dialog.window?.apply {
-        addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setGravity(Gravity.BOTTOM)
         setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)

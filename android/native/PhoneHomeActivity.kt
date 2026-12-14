@@ -104,7 +104,9 @@ class PhoneHomeActivity : ComponentActivity() {
     }
     fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     /** Show a dialog that refuses obscured touches, with its buttons in the app's color. */
-    fun dialog(builder: AlertDialog.Builder): AlertDialog = ObscuredTouches.show(builder).also { shown ->
+    fun dialog(builder: AlertDialog.Builder, sensitive: Boolean = false): AlertDialog = ObscuredTouches.show(builder) { dialog ->
+        if (sensitive) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }.also { shown ->
         listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL).forEach {
             shown.getButton(it)?.setTextColor(accent)
         }

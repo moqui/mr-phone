@@ -11,7 +11,6 @@ import android.text.format.DateFormat
 import android.util.Base64
 import android.view.Gravity
 import android.view.View
-import android.view.WindowManager
 import androidx.core.widget.doAfterTextChanged
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -115,7 +114,8 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var foreground = false
     private var lastMessages: String? = null
-    private val update = Runnable { if (active && foreground) refreshState() }
+    private var publish: ((List<ChatPreview>) -> Unit)? = null
+    private val update = Runnable { if ((active || publish != null) && foreground) refreshState() }
 
     private fun updateNetwork() {
         val cm = host.getSystemService(android.net.ConnectivityManager::class.java)
@@ -149,8 +149,24 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         active = true
         foreground = true
         panel = container
-        host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         render()
+        connect()
+    }
+
+    override fun watch(listener: ((List<ChatPreview>) -> Unit)?, open: (String) -> Unit) {
+        publish = listener
+        if (listener == null) {
+            if (!active) pause()
+            return
+        }
+        foreground = true
+        lastMessages = null
+        openPeer = open
+        connect()
+    }
+
+    private var openPeer: (String) -> Unit = {}
+    private fun connect() {
         if (!initialized) {
             initialized = true
             worker.execute {
@@ -184,7 +200,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     override fun compose(number: String) {
         if (!linked || !active) return
         val normalized = android.telephony.PhoneNumberUtils.formatNumberToE164(number, org.moqui.simsms.SimSms.countryOf(host, null).uppercase()) ?: number
-        currentContact = "tel:$normalized"
+        currentContact = if (number.startsWith("tel:") || number.startsWith("sip:")) number else "tel:$normalized"
         render()
         refreshState()
     }
@@ -200,7 +216,6 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         pause()
         active = false
         currentContact = null
-        host.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     override fun close() {
@@ -333,10 +348,22 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                 }
 
                 host.runOnUiThread {
-                    if (!active || !foreground) return@runOnUiThread
+                    if ((!active && publish == null) || !foreground) return@runOnUiThread
                     contactNames = index
                     main.removeCallbacks(update)
                     if (store.configured || st.optString("config_status") !in listOf("", "error")) main.postDelayed(update, 2500)
+                    if (!active) {
+                        val snapshot = msgs.toString()
+                        if (snapshot != lastMessages) {
+                            lastMessages = snapshot
+                            val latest = (0 until msgs.length()).map { msgs.getJSONObject(it) }.groupBy { it.optString("contact") }
+                            publish?.invoke(latest.map { (peer, history) ->
+                                val row = history.maxBy { it.optLong("time") }
+                                ChatPreview(displayName(peer), "RCS · " + row.optString("text"), row.optLong("time"), history.map { it.optString("text") }) { openPeer(peer) }
+                            })
+                        }
+                        return@runOnUiThread
+                    }
                     if (store.configured && listView == null) {
                         render()
                     }
@@ -494,7 +521,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                         return@setPositiveButton
                     }
                     provision(defaultSubId(), mccVal, mncVal, subscriber, equipment, number)
-                }
+                }, sensitive = true
         )
     }
 
@@ -513,7 +540,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                             refreshState()
                         }
                     }
-                }
+                }, sensitive = true
         )
     }
 

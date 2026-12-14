@@ -135,7 +135,7 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
             addView(secret, size())
         }
         val shown = dialog(AlertDialog.Builder(this).setTitle("Link your desktop")
-            .setView(form).setNegativeButton("Cancel", null).setPositiveButton("Link", null))
+            .setView(form).setNegativeButton("Cancel", null).setPositiveButton("Link", null), sensitive = true)
         shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             try {
                 companion.save(url.text.toString().trim(), secret.text.toString().trim())
