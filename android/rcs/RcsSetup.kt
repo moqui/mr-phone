@@ -10,6 +10,8 @@ internal enum class SetupIssue(val description: String, val offerNumber: Boolean
     NETWORK("Couldn’t reach the setup server. Check your internet connection and the SIM selected for mobile data."),
     LATER("The setup service is temporarily unavailable. Try again later."),
     SIM("Couldn’t confirm the SIM details. Check which SIM supplies mobile data."),
+    EXPIRED("The verification code expired. Start again to request a new code."),
+    TIMEOUT("Setup took too long. Check mobile data and try again."),
     UNKNOWN("MR Phone couldn’t finish setup. Check your data SIM and try again.", true)
 }
 
@@ -19,8 +21,23 @@ internal fun setupIssue(reason: String): SetupIssue = when {
     "DisabledProfile" in reason -> SetupIssue.DISABLED
     "MissingProfile" in reason -> SetupIssue.PROFILE
     "RequireCellularNetworkOrMsisdn" in reason -> SetupIssue.NUMBER
+    "CodeExpired" in reason -> SetupIssue.EXPIRED
+    "SetupTimeout" in reason -> SetupIssue.TIMEOUT
     "NetworkIO" in reason -> SetupIssue.NETWORK
     "ServiceUnavailable" in reason -> SetupIssue.LATER
     "InvalidArgument" in reason -> SetupIssue.SIM
     else -> SetupIssue.UNKNOWN
+}
+
+internal fun validCarrierCode(code: String) = code.length in 1..16 && code.all { it in '0'..'9' }
+
+internal enum class SetupPhase { IDLE, CONNECTING, CODE, VERIFYING, ERROR, READY }
+
+internal fun setupPhase(configured: Boolean, status: String): SetupPhase = when {
+    configured -> SetupPhase.READY
+    status == "error" -> SetupPhase.ERROR
+    status == "otp_required" -> SetupPhase.CODE
+    status == "verifying" -> SetupPhase.VERIFYING
+    status.isBlank() -> SetupPhase.IDLE
+    else -> SetupPhase.CONNECTING
 }

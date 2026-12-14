@@ -28,6 +28,10 @@ These are acceptance steps. They do not certify device or carrier behavior.
 | Change group members | Keep the original history separate. Review all numbers before sending one group MMS. |
 | Attach a file | Cancel the picker, remove a file, then try a file with and without a caption. Check size errors. |
 | Hold received media | Open or share only the selected part. Cancel the chooser without sending. |
+| Return to Chats during setup | Watch for the RCS banner. Open the code prompt. Cancel it and open it again. |
+| Verify a carrier code | Keep leading zeroes. Reject empty or nonnumeric input. A second tap must not resubmit. |
+| Change data SIM during verification | Stop setup before submitting a code for the old SIM. Allow a fresh setup. |
+| Let a code expire | Show Try again and keep SMS drafts. Check that the old code is absent from the next prompt. |
 | Lose RCS service | Keep the RCS draft. Require a manual switch to SMS. |
 | Receive with the app closed | Check the default SMS app and Android notification settings. Test direct RCS separately after process death. |
 

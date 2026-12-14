@@ -159,7 +159,6 @@ mod backend {
         let mut h = lock.lock().unwrap();
         ensure_context(&mut h, fs_root_dir);
         let mut st = h.shared.lock().unwrap();
-        st.last_error.clear();
         if st.registration.is_empty() {
             st.registration = "idle".to_string();
         }
@@ -203,7 +202,7 @@ mod backend {
         };
         let shared_prog = Arc::clone(&shared);
         rt.spawn(async move {
-            let res = start_auto_config(
+            let request = start_auto_config(
                 sub_id,
                 mcc,
                 mnc,
@@ -218,15 +217,17 @@ mod backend {
                     } else {
                         format!("progress:{code}")
                     };
+                    drop(st);
+                    changed(false);
                 },
-            )
-            .await;
+            );
+            let res = tokio::time::timeout(std::time::Duration::from_secs(120), request).await;
             // The upstream client uses a temporary, subscriber-specific XML file.
             let _ = std::fs::remove_file(cache);
 
             let mut st = shared.lock().unwrap();
             match res {
-                Ok((_msisdn, rcs_app, ims_app)) => {
+                Ok(Ok((_msisdn, rcs_app, ims_app))) => {
                     match (ims_app.to_c_string(), rcs_app.to_c_string()) {
                         (Ok(ims), Ok(rcs)) => {
                             st.ims_config = ims.to_string_lossy().into_owned();
@@ -240,11 +241,21 @@ mod backend {
                         }
                     }
                 }
-                Err(status) => {
+                Ok(Err(status)) => {
+                    st.last_error = if st.config_status == "otp_required" {
+                        "CodeExpired".to_string()
+                    } else {
+                        format!("Auto-config failed: {status:?}")
+                    };
                     st.config_status = "error".to_string();
-                    st.last_error = format!("Auto-config failed: {status:?}");
+                }
+                Err(_) => {
+                    st.config_status = "error".to_string();
+                    st.last_error = "SetupTimeout".to_string();
                 }
             }
+            drop(st);
+            changed(false);
         });
         let st = h.shared.lock().unwrap();
         st.status()
@@ -255,10 +266,16 @@ mod backend {
             return error_status("Runtime not available");
         };
         let h = lock.lock().unwrap();
-        if let Some(ctx) = &h.context {
-            ctx.broadcast_otp(otp);
+        let mut st = h.shared.lock().unwrap();
+        if st.config_status == "otp_required"
+            && (1..=16).contains(&otp.len())
+            && otp.bytes().all(|b| b.is_ascii_digit())
+        {
+            if let Some(ctx) = &h.context {
+                st.config_status = "verifying".to_string();
+                ctx.broadcast_otp(otp);
+            }
         }
-        let st = h.shared.lock().unwrap();
         st.status()
     }
 
@@ -340,8 +357,10 @@ mod backend {
         if let Some(engine) = h.engine.take() {
             engine.disconnect(rt);
         }
-        let mut st = h.shared.lock().unwrap();
-        *st = SharedState::default();
+        // A late callback from a previous engine must never register a new SIM.
+        h.shared = Arc::new(Mutex::new(SharedState::default()));
+        h.context = None;
+        let st = h.shared.lock().unwrap();
         st.status()
     }
 

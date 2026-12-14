@@ -49,7 +49,7 @@ with zipfile.ZipFile(args.apk) as apk:
                     raise SystemExit(f"Missing JNI method: {method}")
             if b"messagesChanged" not in so or b"(Z)V" not in so:
                 raise SystemExit("Missing native RCS notification callback")
-            for stage in (b"DiscoveryHttp403", b"SetupHttps403", b"DisabledProfile", b"MissingProfile"):
+            for stage in (b"DiscoveryHttp403", b"SetupHttps403", b"DisabledProfile", b"MissingProfile", b"CodeExpired", b"SetupTimeout"):
                 if stage not in so or not any(stage in data for data in dex):
                     raise SystemExit(f"Missing RCS setup stage: {stage}")
             for marker in (b"messagesChanged", b"carrier-history.db", b"carrier_rcs"):

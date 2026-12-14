@@ -165,7 +165,19 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     private var pendingSub = -1
     private var provisioningSub = -1
     private var setupFailure: SetupIssue? = null
+    private var phase = SetupPhase.IDLE
+    private var codeDialog: AlertDialog? = null
+    private var reviewedFailure = false
     private var busy = false
+    override val setupNotice: String?
+        get() = when {
+            linked -> null
+            phase == SetupPhase.CODE -> "Enter the code from your carrier"
+            phase == SetupPhase.VERIFYING -> "Checking your RCS code…"
+            busy -> "Setting up RCS…"
+            setupFailure != null && !reviewedFailure -> "RCS setup needs attention"
+            else -> null
+        }
     private var usedNumber = false
     private var requestedPeer: String? = null
     private var refreshSend: ((Boolean) -> Unit)? = null
@@ -300,6 +312,8 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     override fun pause() { foreground = false; main.removeCallbacks(update) }
 
     override fun leave() {
+        if (active && setupFailure != null) reviewedFailure = true
+        codeDialog?.dismiss()
         pause()
         active = false
         requestedPeer = null
@@ -443,7 +457,10 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
             val issue = setupFailure
             val note = "SMS and MMS still work without RCS. Nothing will be sent automatically."
             when {
-                busy -> welcome(panel, "Chats", "Connecting…", "Checking the mobile data SIM with your carrier.",
+                phase == SetupPhase.CODE -> welcome(panel, "Chats", "Check your texts",
+                    "Your carrier requested a verification code for this SIM. Enter only the code for this setup.",
+                    primary("Enter code") { otpDialog() }, button("Back to chats") { backToChats() })
+                busy -> welcome(panel, "Chats", if (phase == SetupPhase.VERIFYING) "Checking your code…" else "Connecting…", "Checking the mobile data SIM with your carrier.",
                     primary("Back to chats") { backToChats() }, note = "Setup can continue while you use Chats.")
                 issue != null -> {
                     val offer = issue.offerNumber && !usedNumber
@@ -456,6 +473,8 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     welcome(panel, "Chats", "RCS isn’t connected", listOf(detail, hint).filter { it.isNotEmpty() }.joinToString("\n\n"),
                         primary(if (requestedPeer != null) "Return to conversation" else "Back to chats") { backToChats() },
                         if (offer) button("Try with my number") { numberDialog() }
+                        else if (issue == SetupIssue.EXPIRED || issue == SetupIssue.TIMEOUT)
+                            button("Try again") { if (usedNumber) numberDialog() else connectSim() }
                         else button("Mobile network settings") { open(android.content.Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) },
                         "Use More to retry setup or choose your default messaging app.")
                 }
@@ -532,6 +551,16 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         }
     }
 
+    private fun failSetup(issue: SetupIssue) {
+        main.removeCallbacks(update)
+        registered = false
+        busy = false
+        setupFailure = issue
+        phase = SetupPhase.ERROR
+        codeDialog?.dismiss()
+        if (active && foreground) render() else publish?.invoke(emptyList())
+    }
+
     private fun refreshState() {
         if (worker.isShutdown) return
         worker.execute {
@@ -548,12 +577,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     val sub = provisioningSub
                     if (sub < 0 || sub != defaultSubId()) {
                         RcsNative.nativeDisconnect()
-                        host.runOnUiThread {
-                            if (active) statusView?.apply {
-                                visibility = View.VISIBLE
-                                text = "SIM setup changed. Start registration again."
-                            }
-                        }
+                        host.runOnUiThread { failSetup(SetupIssue.SIM) }
                         return@execute
                     }
                     val saved = JSONObject()
@@ -570,8 +594,16 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     main.removeCallbacks(update)
                     if (store.configured || st.optString("config_status") !in listOf("", "error")) main.postDelayed(update, 2500)
                     registered = st.optString("state") == "connected" && st.optString("config_status") != "error"
+                    val next = setupPhase(store.configured, st.optString("config_status"))
+                    if (next != SetupPhase.IDLE && phase != next) {
+                        phase = next
+                        busy = next in setOf(SetupPhase.CONNECTING, SetupPhase.CODE, SetupPhase.VERIFYING)
+                        setupFailure = if (next == SetupPhase.ERROR) setupIssue(st.optString("last_error")) else null
+                        if (next != SetupPhase.CODE) codeDialog?.dismiss()
+                        if (active && !store.configured) render()
+                    }
                     if (!active) {
-                        val snapshot = registered.toString() + msgs.toString()
+                        val snapshot = phase.name + registered.toString() + msgs.toString()
                         if (snapshot != lastMessages) {
                             lastMessages = snapshot
                             val latest = (0 until msgs.length()).map { msgs.getJSONObject(it) }.groupBy { it.optString("contact") }
@@ -586,21 +618,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                         }
                         return@runOnUiThread
                     }
-                    if (!store.configured) {
-                        val cfg = st.optString("config_status")
-                        val failure = if (cfg == "error") setupIssue(st.optString("last_error")) else null
-                        val pending = cfg.isNotEmpty() && cfg != "error"
-                        if (failure != setupFailure || busy != pending) {
-                            setupFailure = failure
-                            busy = pending
-                            render()
-                        }
-                        if (failure != null) return@runOnUiThread
-                    }
-                    if (store.configured) {
-                        busy = false
-                        setupFailure = null
-                    }
+                    if (!store.configured && phase == SetupPhase.ERROR) return@runOnUiThread
                     if (store.configured && requestedPeer != null) {
                         compose(requestedPeer!!)
                         return@runOnUiThread
@@ -612,10 +630,8 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     val cfg = st.optString("config_status", "")
                     refreshSend?.invoke(state == "connected" && cfg != "error")
                     val message = when {
-                        cfg == "otp_required" -> "Tap here to enter the code from your carrier."
-                        cfg == "error" -> setupIssue(st.optString("last_error")).description
-                        !store.configured && cfg.isBlank() -> ""
                         !store.configured -> ""
+                        cfg == "error" -> setupIssue(st.optString("last_error")).description
                         state == "connected" -> "Connected"
                         state == "disconnected" -> "RCS disconnected. Tap to reconnect."
                         else -> "Connecting… Tap to retry."
@@ -624,7 +640,6 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                         visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
                         text = message
                         setOnClickListener(when {
-                            cfg == "otp_required" -> View.OnClickListener { otpDialog() }
                             store.configured && state != "connected" -> View.OnClickListener { reconnect() }
                             else -> null
                         })
@@ -637,7 +652,9 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                 }
             } catch (e: Throwable) {
                 host.runOnUiThread {
-                    if (active) {
+                    if (busy && !store.configured) {
+                        failSetup(SetupIssue.UNKNOWN)
+                    } else if (active) {
                         refreshSend?.invoke(false)
                         statusView?.apply {
                             visibility = View.VISIBLE
@@ -733,6 +750,8 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     private fun provision(sub: Int, mcc: Int, mnc: Int, subscriber: String, equipment: String, number: String) {
         if (busy || store.configured) return
         busy = true
+        phase = SetupPhase.CONNECTING
+        reviewedFailure = false
         setupFailure = null
         usedNumber = number.isNotEmpty()
         render()
@@ -742,14 +761,12 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                 provisioningSub = sub
                 updateNetwork()
                 RcsNative.nativeInit(rcsDir)
-                RcsNative.nativeStartAutoConfig(sub, mcc, mnc, subscriber, equipment, number, rcsDir)
-                refreshState()
+                val started = JSONObject(RcsNative.nativeStartAutoConfig(sub, mcc, mnc, subscriber, equipment, number, rcsDir))
+                if (started.optString("config_status") == "error") {
+                    host.runOnUiThread { failSetup(setupIssue(started.optString("last_error"))) }
+                } else refreshState()
             } catch (_: Exception) {
-                host.runOnUiThread {
-                    busy = false
-                    setupFailure = SetupIssue.NETWORK
-                    if (active) render()
-                }
+                host.runOnUiThread { failSetup(if (sub == defaultSubId()) SetupIssue.NETWORK else SetupIssue.SIM) }
             }
         }
     }
@@ -808,22 +825,34 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     }
 
     private fun otpDialog(): Unit = with(host) {
-        val input = field("SMS OTP code").apply { inputType = InputType.TYPE_CLASS_NUMBER }
-        dialog(
-            AlertDialog.Builder(this)
-                .setTitle("Enter carrier OTP")
-                .setView(input)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Submit") { _, _ ->
-                    val code = input.text.toString().trim()
-                    if (code.isNotEmpty()) {
-                        worker.execute {
-                            RcsNative.nativeInputOtp(code)
-                            refreshState()
-                        }
-                    }
-                }, sensitive = true
-        )
+        if (phase != SetupPhase.CODE || codeDialog != null) return@with
+        val input = field("Verification code").apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        val prompt = dialog(AlertDialog.Builder(this).setTitle("Enter carrier code")
+            .setView(input).setNegativeButton("Cancel", null).setPositiveButton("Verify", null), sensitive = true)
+        codeDialog = prompt
+        prompt.setOnDismissListener { codeDialog = null }
+        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val code = input.text.toString().trim()
+            if (!validCarrierCode(code)) {
+                input.error = "Enter the digits from your carrier"
+                return@setOnClickListener
+            }
+            prompt.dismiss()
+            if (phase != SetupPhase.CODE) return@setOnClickListener
+            worker.execute {
+                if (provisioningSub != defaultSubId() || provisioningSub < 0) {
+                    RcsNative.nativeDisconnect()
+                    runOnUiThread { failSetup(SetupIssue.SIM) }
+                } else {
+                    RcsNative.nativeInputOtp(code)
+                    refreshState()
+                }
+            }
+        }
     }
 
     private fun newChatDialog(): Unit = with(host) {

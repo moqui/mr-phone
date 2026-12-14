@@ -100,7 +100,10 @@ For ordinary SMS and MMS, skip this section. Direct RCS uses the active mobile d
    - A missing or disabled profile means the client cannot complete registration with that configuration.
    - Use **Back to chats** to keep texting. To restore your previous app, select **More → Default messaging app**.
    - Leave **More → Advanced settings** alone unless your carrier supplies the details. SIM-based AKA authentication is unavailable.
-5. If requested, tap the verification prompt and enter your carrier’s code.
+5. If your carrier requests verification, tap **Enter code**. Enter the digits and tap **Verify**.
+   You can return to Chats while setup runs. Tap **Open** on the RCS banner to finish verification.
+   Keep the same mobile data SIM selected. Setup stops after two minutes. A verification code can expire sooner.
+   If the code expires, tap **Try again**. Wait for the new code.
 6. Wait for **Connected** before sending. Tap a disconnected status to reconnect. Check receipt on another phone.
    Send stays off until the carrier client registers. MR Phone does not resend a failed RCS message by SMS.
 

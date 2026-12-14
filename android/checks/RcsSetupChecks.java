@@ -1,5 +1,6 @@
 import org.moqui.mobile.RcsSetupKt;
 import org.moqui.mobile.SetupIssue;
+import org.moqui.mobile.SetupPhase;
 
 class RcsSetupChecks {
     static void expect(String status, SetupIssue issue, boolean number) {
@@ -16,6 +17,18 @@ class RcsSetupChecks {
         expect("NetworkIO", SetupIssue.NETWORK, false);
         expect("ServiceUnavailable", SetupIssue.LATER, false);
         expect("InvalidArgument", SetupIssue.SIM, false);
-        System.out.println("9 RCS setup classifications passed");
+        expect("CodeExpired", SetupIssue.EXPIRED, false);
+        expect("SetupTimeout", SetupIssue.TIMEOUT, false);
+        var states = new String[]{"", "configuring", "otp_required", "verifying", "error", "configuring", "configured"};
+        var expected = new SetupPhase[]{SetupPhase.IDLE, SetupPhase.CONNECTING, SetupPhase.CODE,
+            SetupPhase.VERIFYING, SetupPhase.ERROR, SetupPhase.CONNECTING, SetupPhase.READY};
+        for (int i = 0; i < states.length; i++) {
+            if (RcsSetupKt.setupPhase(i == 6, states[i]) != expected[i]) throw new AssertionError(states[i]);
+        }
+        if (!RcsSetupKt.validCarrierCode("001234")) throw new AssertionError("leading zero");
+        for (String code : new String[]{"", "12+4", " 123", "12345678901234567", "12&x=3"}) {
+            if (RcsSetupKt.validCarrierCode(code)) throw new AssertionError("invalid input");
+        }
+        System.out.println("11 setup errors, 7 registration transitions and 6 code formats passed");
     }
 }

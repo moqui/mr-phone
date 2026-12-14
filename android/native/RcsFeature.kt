@@ -9,6 +9,7 @@ data class ChatPreview(val title: String, val text: String, val time: Long,
 
 interface RcsInbox {
     fun watch(listener: ((List<ChatPreview>) -> Unit)?, open: (String) -> Unit)
+    val setupNotice: String?
     val linked: Boolean
     val registered: Boolean
     fun sendText(number: String, text: String, result: (Boolean) -> Unit)

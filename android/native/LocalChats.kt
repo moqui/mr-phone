@@ -271,7 +271,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
     fun resume() {
         visible = true
         val canRead = allowed(Manifest.permission.READ_SMS)
-        val connected = rcs?.linked == true || (DeviceMessages.enabled(host) && DeviceMessages.granted(host))
+        val connected = rcs?.setupNotice != null || rcs?.linked == true || (DeviceMessages.enabled(host) && DeviceMessages.granted(host))
         if (!canRead && !connected) {
             renderRows = null
             panel.removeAllViews()
@@ -304,8 +304,9 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
             loading = false
             renderRows = null
         }
-        if (rcs?.linked == true) rcs.watch({ chats ->
+        if (rcs != null && (rcs.linked || rcs.setupNotice != null)) rcs.watch({ chats ->
             carrierChats = chats
+            if (visible) refreshSetupNotice()
             if (visible && peer != null) {
                 routeUpdate?.invoke()
                 renderRows?.invoke(shown)
@@ -322,11 +323,21 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         if (renderRows == null) render()
         load()
     }
+    private var setupBanner: View? = null
+    private fun refreshSetupNotice() {
+        setupBanner?.let { panel.removeView(it) }
+        setupBanner = null
+        val notice = rcs?.setupNotice ?: return
+        if (picking || panel.childCount == 0) return
+        setupBanner = host.notice(notice, "Open") { setupRcs() }
+        panel.addView(setupBanner, 1, host.size())
+    }
     private fun render() {
         routeUpdate = null
         panel.removeAllViews()
         val target = peer
         if (target == null) inbox() else thread(target)
+        refreshSetupNotice()
     }
     private fun multimedia(target: String?, count: Int, term: String, ticket: Int, filter: String): List<Row> {
         val out = mutableListOf<Row>()
