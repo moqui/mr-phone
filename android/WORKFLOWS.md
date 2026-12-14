@@ -19,15 +19,18 @@ These are acceptance steps. They do not certify device or carrier behavior.
 | Tap the waveform | Deny microphone access, grant it, record, stop, preview and discard. Repeat and attach. Verify the separate send step. |
 | Leave while recording | Check that the microphone turns off. Reopen the conversation and check that no recording was sent. |
 | Check a pending send | Tap Check options. Open network settings and return. Confirm no automatic resend. |
-| Tap a message | Show the sender, date, time and available status. |
-| Hold a message | Reply, react, select text, copy or forward. Check the draft before sending. |
+| Tap a message | Toggle the inline time and date. Hold for more actions. |
+| Hold a message | Reply, react, select text, copy, share or forward. Check the draft before sending. |
 | Hold a message and choose Select more | Select several messages. Copy or forward their text in time order. |
 | Star a local message | Find it under Starred. Remove the star and check the filter again. |
 | React twice with the same emoji | Review the removal draft. An ambiguous quote must remain visible as text. |
-| Start a group | Pick names and numbers. Remove duplicates. Check that Next requires two different recipients. |
+| Start a group | Pick names and numbers. Remove duplicates. Check that Next requires two different recipients. Name the group or skip the name. |
+| Choose Add people in a direct chat | Keep the first recipient selected. Check the original conversation after creating the group. |
+| Choose Search in a conversation | Filter loaded messages. Close search to restore the conversation. |
+| Fail an MMS send with another default app | Keep the caption and attachment in the open composer. Check for duplicates before retrying. |
 | Change group members | Keep the original history separate. Review all numbers before sending one group MMS. |
 | Attach a file | Cancel the picker, remove a file, then try a file with and without a caption. Check size errors. |
-| Hold received media | Open or share only the selected part. Cancel the chooser without sending. |
+| Hold received media | Open or share only the selected part. Check the filename. Cancel the chooser without sending. |
 | Return to Chats during setup | Watch for the RCS banner. Open the code prompt. Cancel it and open it again. |
 | Verify a carrier code | Keep leading zeroes. Reject empty or nonnumeric input. A second tap must not resubmit. |
 | Change data SIM during verification | Stop setup before submitting a code for the old SIM. Allow a fresh setup. |

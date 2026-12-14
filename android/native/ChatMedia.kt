@@ -100,7 +100,8 @@ private fun PhoneHomeActivity.openAttachment(part: ChatPart, share: Boolean = fa
                         }
                     }
                 }
-                FileProvider.getUriForFile(this, "$packageName.simsms", file)
+                FileProvider.getUriForFile(this, "$packageName.simsms", file,
+                    part.name.substringAfterLast('/').replace(Regex("[^a-zA-Z0-9_. -]"), "_").takeLast(96).ifBlank { "attachment" })
             } catch (e: Exception) { file.delete(); throw e }
         }.getOrNull()
         runOnUiThread {

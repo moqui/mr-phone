@@ -482,7 +482,14 @@ fun PhoneHomeActivity.bubbles(list: LinearLayout, messages: List<Bubble>, chatNa
             maxWidth = widest
             setLineSpacing(dp(2).toFloat(), 1f)
             isFocusable = true
-            setOnClickListener { messageDetails(m) }
+            setOnClickListener {
+                val detail = listOfNotNull(
+                    if (m.time > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,
+                        java.text.DateFormat.SHORT).format(java.util.Date(m.time)) else null,
+                    m.status.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
+                if (detail.isNotEmpty()) text = if (text.toString() == m.text) m.text + "\n" + detail else m.text
+            }
             setOnLongClickListener { messageActions(m, input, transport, items); true }
             background = GradientDrawable().apply { cornerRadii = corners; setColor(if (m.mine) accent else soft) }
         }

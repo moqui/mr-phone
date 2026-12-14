@@ -75,6 +75,15 @@ class MessageChecks {
             MmsText.INSTANCE.encode(List.of("invalid"), "test", "test");
             throw new AssertionError();
         } catch (IllegalArgumentException expected) {}
+        var token = "a9f7".repeat(12);
+        check(PhoneHistoryKt.hiddenAddress(token));
+        check(!PhoneHistoryKt.hiddenAddress("BankAlert"));
+        check(!PhoneHistoryKt.hiddenAddress(numbers.get(0)));
+        check(PhoneHistoryKt.historyKey(7, "m:1", List.of(token)).equals("unknown:thread:7"));
+        check(PhoneHistoryKt.historyKey(7, "m:2", List.of()).equals("unknown:thread:7"));
+        check(!PhoneHistoryKt.historyKey(8, "m:2", List.of(token)).equals("unknown:thread:7"));
+        check(!PhoneHistoryKt.historyKey(0, "m:1", List.of()).equals(PhoneHistoryKt.historyKey(0, "m:2", List.of())));
+        check(PhoneHistoryKt.historyKey(7, "m:1", List.of(token, numbers.get(1))).equals("unknown:thread:7"));
         var group = PhoneHistoryKt.conversationKey(numbers);
         check(group.equals(PhoneHistoryKt.conversationKey(List.of(numbers.get(1), numbers.get(0), numbers.get(1)))));
         check(!group.equals(PhoneHistoryKt.conversationKey(List.of(numbers.get(1)))));

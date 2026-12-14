@@ -18,6 +18,17 @@ internal fun providerAddress(address: String): String =
 
 internal fun eligibleNumber(raw: String) = raw.matches(Regex("[+]?[0-9]{3,15}"))
 
+private val opaqueAddress = Regex("(?i)^(?:sip:)?[a-z0-9_+=.-]{24,}(?:@.*)?$")
+internal fun hiddenAddress(raw: String) = raw.isBlank() || raw.startsWith("unknown:") ||
+    raw.equals("insert-address-token", true) || opaqueAddress.matches(raw)
+
+internal fun historyKey(thread: Long, record: String, addresses: List<String>): String {
+    if (addresses.isEmpty() || addresses.any(::hiddenAddress)) {
+        return if (thread > 0) "unknown:thread:$thread" else "unknown:record:$record"
+    }
+    return conversationKey(addresses)
+}
+
 internal data class HistoryParts(val text: String, val files: List<ChatPart>)
 internal data class HistoryPeople(val members: List<String>, val sender: String, val verified: Boolean)
 
@@ -39,20 +50,24 @@ internal class PhoneHistory(private val context: Context, private val normalize:
 
     fun people(thread: Long, message: Long, incoming: Boolean, needSender: Boolean): HistoryPeople {
         val known = participants(thread)
-        if (known.isNotEmpty() && (!incoming || !needSender || known.size == 1)) return HistoryPeople(known, "", known.all(::eligibleNumber))
+        if (known.isNotEmpty() && known.none(::hiddenAddress) && (!incoming || !needSender || known.size == 1)) return HistoryPeople(known, "", known.all(::eligibleNumber))
         val to = mutableListOf<String>()
         var from = ""
         runCatching {
             resolver.query(Uri.parse("content://mms/$message/addr"), arrayOf("type", "address"), null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val value = clean(c.getString(1).orEmpty())
-                    if (value.isBlank() || value == "insert-address-token") continue
+                    if (hiddenAddress(value)) continue
                     when (c.getInt(0)) {
                         137 -> from = value
                         151, 130, 129 -> to.add(value)
                     }
                 }
             }
+        }
+        if (known.any(::hiddenAddress)) {
+            // Opaque group IDs identify a thread, never a number to reply to.
+            return HistoryPeople(known, from, false)
         }
         if (known.isNotEmpty()) return HistoryPeople(known, from, known.all(::eligibleNumber))
         // An incoming To header can include our own SIM. Do not offer reply-all without confirmation.

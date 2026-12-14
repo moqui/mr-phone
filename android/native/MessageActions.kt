@@ -175,6 +175,12 @@ internal fun PhoneHomeActivity.messageActions(bubble: Bubble, input: EditText?, 
         dialog.dismiss()
         messageDetails(bubble)
     }, size())
+    sheet.addView(button("Share text") {
+        dialog.dismiss()
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TEXT, bubble.text)
+        open(android.content.Intent.createChooser(intent, "Share text"))
+    }, size())
     sheet.addView(button("Copy text") {
         getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Message", bubble.text))
         dialog.dismiss()

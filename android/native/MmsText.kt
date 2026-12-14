@@ -49,6 +49,7 @@ internal class MmsFile(val name: String, val mime: String, val data: ByteArray) 
 
 /** One MMS with all recipients, never separate SMS messages. */
 internal object MmsText {
+    class UnknownResult : Exception()
     class TooLarge(val limit: Int) : Exception()
     @JvmOverloads fun encode(numbers: List<String>, text: String, transaction: String, attachment: MmsFile? = null): ByteArray {
         require(numbers.isNotEmpty() && numbers.all { it.matches(Regex("[+]?[0-9]{3,15}")) })
@@ -85,7 +86,7 @@ internal object MmsText {
         return out.toByteArray()
     }
 
-    fun send(context: Context, threadId: Long, numbers: List<String>, text: String, sub: Int, attachment: MmsFile? = null) {
+    fun send(context: Context, threadId: Long, numbers: List<String>, text: String, sub: Int, attachment: MmsFile?, complete: (Throwable?) -> Unit) {
         val app = context.applicationContext
         require(numbers.distinct().size == numbers.size)
         if (threadId > 0) {
@@ -115,19 +116,23 @@ internal object MmsText {
                 }
                 check(!JSONObject(SimSms.call(app, "sendMms", args.toString())).has("error"))
             } finally { part.delete(); file.delete() }
+            Handler(Looper.getMainLooper()).post { complete(null) }
             return
         }
         val action = "${app.packageName}.MMS_RESULT.$token"
         val main = Handler(Looper.getMainLooper())
         val receiver = object : BroadcastReceiver(), Runnable {
-            override fun run() {
+            private val finished = java.util.concurrent.atomic.AtomicBoolean()
+            fun finish(error: Throwable?, notify: Boolean = true) {
+                if (!finished.compareAndSet(false, true)) return
                 main.removeCallbacks(this)
                 runCatching { app.unregisterReceiver(this) }
                 file.delete()
+                if (notify) complete(error)
             }
+            override fun run() = finish(UnknownResult())
             override fun onReceive(c: Context, intent: Intent) {
-                run()
-                if (resultCode != Activity.RESULT_OK) android.widget.Toast.makeText(app, "MMS could not be sent", android.widget.Toast.LENGTH_LONG).show()
+                finish(if (resultCode == Activity.RESULT_OK) null else IllegalStateException("MMS failed"))
             }
         }
         try {
@@ -139,7 +144,7 @@ internal object MmsText {
             val uri = FileProvider.getUriForFile(app, "${app.packageName}.simsms", file)
             SimSms.smsManager(app, sub).sendMultimediaMessage(app, uri, null, null, callback)
         } catch (e: Exception) {
-            receiver.run()
+            receiver.finish(e, false)
             throw e
         }
     }
