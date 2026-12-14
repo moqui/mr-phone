@@ -69,6 +69,12 @@ cd "$addons/mr-phone"
 android/build --target aarch64 --apk
 ```
 
+To include the optional native GSMA RCS client (`rust-rcs-client`, Apache-2.0, gated behind Cargo feature `rcs`), pass `--rcs` (or set `MOQUI_ANDROID_RCS=1`):
+
+```sh
+android/build --rcs --target aarch64 --apk
+```
+
 ## Server checks
 
 Build the server from the patched framework. Run the following commands from its runtime directory.

@@ -1,0 +1,24 @@
+[package]
+name = "mr-phone-rcs"
+version = "0.1.0"
+edition = "2021"
+license = "CC0-1.0"
+description = "Optional JNI bridge to Apache-2.0 rust-rcs-client for MR Phone"
+
+[lib]
+name = "mr_phone_rcs"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+rcs = ["dep:rust-rcs-client", "dep:tokio"]
+
+[dependencies]
+jni = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rust-rcs-client = { version = "0.5", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rust-rcs-client = { version = "0.5", features = ["android"], optional = true }
