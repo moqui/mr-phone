@@ -1,14 +1,17 @@
-# MR Phone and MR Contacts
+# MR Phone
 
 > **In development, and not ready for production.** The full notice is at the top of the
 > [mr-moqui README](https://github.com/moqui/mr-moqui#readme).
 
-Two Android apps for [MR Moqui](https://github.com/moqui/mr-moqui):
+One Android app for [MR Moqui](https://github.com/moqui/mr-moqui). Install MR Phone for all three tabs.
+[Set up your server, SIM, Google Messages and JMP](SETUP.md).
 
-- **MR Phone** lists conversations from connected accounts. Open a chat to add media, voice notes, a contact card or a GIF.
+- **Chats** lists conversations from connected accounts. Open a chat to add media, voice notes, a contact card or a GIF.
+  Use **Text** for the default Android messaging app or a connected number. Open **Device chats** from the filters for SIM history.
   Search 12 local animations by name or mood. Tap Send to send the draft.
   Use **Write in another app** to share new text through the device chooser. The other app controls delivery.
-- **MR Contacts** manages the user's default personal address book. Search for duplicates and review both cards before merging.
+- **Calls** shows recent and missed calls. Open the dial pad, voicemail or recordings from this tab.
+- **Contacts** manages the user's default personal address book. Search for duplicates and review both cards before merging.
   Tap a phone number to open the dialer. Confirm the call in MR Phone.
 
 Personal RCS and direct connections to every planned network are incomplete.
@@ -21,7 +24,7 @@ It builds on the framework's BasicComms (chat, calls, SMS, SIP, encrypted rooms)
 
 | Path | What |
 | --- | --- |
-| `MoquiConf.xml` | The two app roots under `/apps`: `phone` and `contacts`, each with its own icon and name; the public icons at `/mr-phone/` |
+| `MoquiConf.xml` | MR Phone and its contact routes, including existing address book links |
 | `screen/Phone.xml`, `screen/Phone/` | MR Phone: the conversation list of every network with who can read each (`Conversations`), one person's thread across networks (`Person`), the search of messages by person, words, kind and date (`Search`), and BasicComms' Chat, its terminal twin and its settings mounted under the app for the conversation itself |
 | `screen/Contacts.xml` | Search, contact cards, favorites, groups and import in the user’s default Mantle book |
 | `service/mr/phone/` | The list, the "who can read" rule, the person thread and its send, and the message search, over `org.moqui.chat` |
@@ -33,7 +36,7 @@ It builds on the framework's BasicComms (chat, calls, SMS, SIP, encrypted rooms)
 
 ## Build from source
 
-The Android clients share the MR Moqui mobile crate. The files in `source/` supply changes to the pinned upstream sources.
+The Android app uses the MR Moqui mobile crate. The files in `source/` supply changes to the pinned upstream sources.
 Apply both patches before building. Keep the two upstream checkouts side by side.
 
 Start in an empty directory with Git, ImageMagick and the [Android build prerequisites](https://github.com/moqui/mr-moqui/blob/79cee8f4e414a0d9d31162d1907aeb7a8da0bf7f/docs/Build-Test.md#android-app).
@@ -46,13 +49,11 @@ git -C str0m checkout 5f2183ce7c67117cd1960dfeb11bed11fc188b66
 addons="$PWD/mr-moqui/runtime/components/addon"
 git clone https://github.com/moqui/mr-mantle.git "$addons/mr-mantle"
 git -C "$addons/mr-mantle" checkout 236601f3b962e681cf2f867af2a897d95d62aa78
-git clone --branch android-apps https://github.com/moqui/mr-phone.git "$addons/mr-phone"
+git clone --branch v0.1.2 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
 git -C str0m apply "$addons/mr-phone/source/str0m.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/mr-moqui.patch"
 cd "$addons/mr-phone"
-android/build phone --target aarch64 --apk
-# Copy the APK from the printed path before building the second app.
-android/build contacts --target aarch64 --apk
+android/build --target aarch64 --apk
 ```
 
 ## Server checks
@@ -69,26 +70,54 @@ A user opens MR Phone once in the `MR_PHONE_USERS` group.
 
 ## Android
 
-From this component, use `android/build phone` or `android/build contacts` for the two builds.
-The signed-in start pages are `/phone` and `/contacts`. Keep both signing keys the same.
-The build uses ImageMagick to package the app icon. Set `MOQUI_ANDROID_RES` to use other launcher resources.
-For SSO, include both `org.moqui.phone:/sso` and `org.moqui.contacts:/sso` in the server's allowed redirect URIs.
-Load the component's seed-initial data after adding the screens to an existing installation.
-See [the Android build guide](../../../../crates/moqui-mobile/README.md#another-app).
+Use the `/phone` start page and the `org.moqui.phone:/sso` redirect URI.
+Install the updated component on the server for the new tab layout.
+Load seed-initial data after adding screens to an existing server.
+Keep the old Contacts redirect enabled while users finish syncing their address books.
 
 ### Obtainium
 
-Use a release keystore for both apps. Keep an offline backup of the keystore and password.
-Run each build with `--release --target aarch64 --apk`. Save the first APK before the second build replaces it.
-Use Python 3.11 or later to stage the two files.
+Add `https://github.com/moqui/mr-phone` once in Obtainium. Alternatively, import `obtainium.json` from the latest release.
+Existing MR Phone installations can update in place. Remove the separate Contacts entry from Obtainium if present.
+Before uninstalling the old Contacts APK, verify synced contacts in MR Phone. Export any unsynced contacts first.
+Android keeps each package’s local data separate.
+
+### Release
+
+Use the existing Phone keystore. Keep a secure offline backup.
+Increase the mobile crate version for each release. Stage the APK with Python 3.11 or later.
 
 ```sh
-android/obtainium phone.apk contacts.apk /path/to/updates --tools "$ANDROID_HOME/build-tools/36.0.0"
+android/build --release --target aarch64 --apk
+android/obtainium phone.apk /path/to/updates --tools "$ANDROID_HOME/build-tools/36.0.0"
 ```
 
-Upload both APKs, `obtainium.json` and `SHA256SUMS` to one GitHub release in `moqui/mr-phone`.
-Use the mobile version with a leading `v` for the tag. Keep `releases.json` locally for the next signing and version checks.
-Increase the mobile crate version for each release. Reuse the same output directory.
+Replace `phone.apk` with the APK path from the build.
+Reuse the output directory for signing and version checks. Keep `releases.json` local.
+Upload only the APK listed in `SHA256SUMS`, the checksum file and `obtainium.json`.
+Tag the matching source commit with the mobile version prefixed by `v`.
 
-On Android, download `obtainium.json`. Import it from Obtainium’s Import/Export screen.
-Each app tracks the same repository with its own [APK filename filter](https://wiki.obtainium.imranr.dev/sources/).
+### Fast routing checks
+
+Run these from the component root with GJS. They simulate the device and server. They send no messages.
+
+```sh
+gjs android/checks/mobile.js
+gjs android/checks/services.js
+```
+
+### Launcher packaging for v0.1.2
+
+The published v0.1.2 APK received its adaptive launcher after compilation and before final signing.
+New builds generate these resources directly with [android/launcher](android/launcher).
+
+[The replay tool](android/release-0.1.2/replay.py) documents that one-time step.
+It needs the original build intermediates, which are local build outputs.
+Use Python 3.11+, JDK 21 and the Gradle cache from the build.
+The tool checks the input hashes, verifies the published signature and compares each unsigned payload entry.
+
+```sh
+python3 android/release-0.1.2/replay.py original.apk resources-universal-release-optimize.ap_ \
+    linked-resources-proto-format-universalRelease.ap_ mr-phone-0.1.2-arm64.apk \
+    --tools "$ANDROID_HOME/build-tools/36.0.0"
+```

@@ -67,7 +67,7 @@ along with this software (see the LICENSE.md file). If not, see
             for (const phone of parsed.phones || []) {
                 const number = [phone.countryCode, phone.areaCode, phone.contactNumber].filter(Boolean).join(' ')
                 const dial = (phone.countryCode ? '+' : '') + number.replace(/[^0-9+]/g, '')
-                if (dial) details.push({value: number, action: 'Call', target: '/qapps/phone/Calls/Dialer?number=' + encodeURIComponent(dial), sms: 'sms:' + dial})
+                if (dial) details.push({value: number, action: 'Call', target: '/qapps/phone/Calls/Dialer?number=' + encodeURIComponent(dial), sms: '/phone#text=' + encodeURIComponent(dial)})
             }
             for (const email of parsed.emails || []) details.push({value: email.emailAddress, action: 'Email',
                 target: 'mailto:' + encodeURIComponent(email.emailAddress), sms: ''})
@@ -76,7 +76,7 @@ along with this software (see the LICENSE.md file). If not, see
         }
     ]]></script></actions>
     <widgets>
-        <link url="../People" text="Contacts" icon="sym_o_arrow_back"/>
+        <link url="/contacts" url-type="plain" text="Contacts" icon="sym_o_arrow_back"/>
         <section name="PersonalCard" condition="available"><widgets>
             <label text="${fullName}" type="h5" style="q-ma-sm"/>
             <form-list name="Channels" list="details" paginate="false" skip-form="true">

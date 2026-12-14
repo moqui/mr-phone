@@ -2,23 +2,17 @@
 set -euo pipefail
 directory=$(cd "$(dirname "$0")" && pwd)
 cd "$directory/../../../../.."
-case "${1:-}" in
-    phone)
-        export MOQUI_ANDROID_APP_ID=org.moqui.phone MOQUI_ANDROID_APP_LABEL="MR Phone"
-        export MOQUI_ANDROID_PUSH_KINDS=call,chat,contacts,notice,sim
-        flags=(--phone)
-        ;;
-    contacts)
-        export MOQUI_ANDROID_APP_ID=org.moqui.contacts MOQUI_ANDROID_APP_LABEL="MR Contacts"
-        export MOQUI_ANDROID_PUSH_KINDS=contacts
-        flags=()
-        ;;
-    *) echo 'Use android/build phone or android/build contacts' >&2; exit 2 ;;
-esac
-export MOQUI_CLIENT_CONF="$directory/$1.xml"
-if [[ -z "${MOQUI_ANDROID_RES:-}" ]]; then
-    export MOQUI_ANDROID_RES="$PWD/target/android-launcher/$1"
-    "$directory/launcher" "$1" "$MOQUI_ANDROID_RES"
+# Accept the original Phone invocation in existing build jobs.
+if [[ ${1:-} == phone ]]; then shift; fi
+if [[ ${1:-} == contacts ]]; then
+    echo "Contacts is part of MR Phone. Run android/build without a target name." >&2
+    exit 2
 fi
-shift
-exec ./moq android build "${flags[@]}" "$@"
+export MOQUI_ANDROID_APP_ID=org.moqui.phone MOQUI_ANDROID_APP_LABEL="MR Phone"
+export MOQUI_ANDROID_PUSH_KINDS=call,chat,contacts,notice,sim
+export MOQUI_CLIENT_CONF="$directory/phone.xml"
+if [[ -z "${MOQUI_ANDROID_RES:-}" ]]; then
+    export MOQUI_ANDROID_RES="$PWD/target/android-launcher/phone"
+    "$directory/launcher" "$MOQUI_ANDROID_RES"
+fi
+exec ./moq android build --phone "$@"

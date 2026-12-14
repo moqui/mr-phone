@@ -19,7 +19,13 @@ along with this software (see the LICENSE.md file). If not, see
             const query = String(searchText || '').trim().slice(0, 160)
             const page = {pageIndex: index, pageSize: 40}
             let result
-            if (view === 'contacts') {
+            if (view === 'calls') {
+                const before = Number(ec.web.parameters.beforeDate)
+                const out = ec.service.sync().name('org.moqui.call.CallServices.find#Calls')
+                    .parameters({beforeDate: before > 0 ? before : null, pageSize: 30})
+                    .requireNewTransaction(true).disableAuthz().call()
+                result = {calls: Array.from(out?.callList || [])}
+            } else if (view === 'contacts') {
                 const books = ec.service.sync().name('mantle.party.ContactBookServices.get#UserContactBooks').call()
                 const primary = Array.from(books?.contactBookList || []).find(book => book.isOwner && book.isDefault)
                 const out = primary && ec.service.sync().name('mantle.party.ContactBookServices.find#ContactBookParties')
@@ -37,6 +43,38 @@ along with this software (see the LICENSE.md file). If not, see
             }
             if (ec.message.hasError()) ec.web.sendError(500, 'Could not load the list.')
             else ec.web.sendJsonResponse(result)
+        ]]></script></actions>
+        <default-response type="none"/>
+    </transition>
+    <transition name="lines" method="get" read-only="true">
+        <actions><script><![CDATA[
+            const out = ec.service.sync().name('org.moqui.call.SmsServices.find#MyTextNumbers')
+                .requireNewTransaction(true).disableAuthz().call() || {}
+            const jmp = ec.service.sync().name('org.moqui.chat.JmpServices.get#MyJmp').call() || {}
+            const personal = new Set(Array.from(jmp.numberList || []).filter(row => row.jmp).map(row => row.phoneNumber))
+            const lines = Array.from(out.numberList || []).map(row => ({
+                number: row.phoneNumber, label: personal.has(row.phoneNumber) ? 'JMP' : row.description || 'Server number'
+            }))
+            if (ec.message.hasError()) ec.web.sendError(500, 'Could not load connected numbers.')
+            else ec.web.sendJsonResponse({lines})
+        ]]></script></actions>
+        <default-response type="none"/>
+    </transition>
+    <!-- Open the chosen number's room without sending anything. The service checks the user's current grants. -->
+    <transition name="draft" method="post">
+        <actions><script><![CDATA[
+            const p = ec.web.parameters
+            const from = String(p.textFrom || '')
+            const to = String(p.textTo || '')
+            if (!/^\+?\d{1,20}$/.test(to) || !/^\+\d{1,15}$/.test(from)) {
+                ec.web.sendError(400, 'Choose a line and enter a phone number.')
+                return
+            }
+            const out = ec.service.sync().name('org.moqui.call.SmsServices.open#PairRoom')
+                .parameters({toNumber: to, fromNumber: from}).requireNewTransaction(true).disableAuthz().call() || {}
+            if (ec.message.hasError() || !out.chatRoomId || out.ourNumber !== from)
+                ec.web.sendError(400, 'Cannot open this conversation on the selected line.')
+            else ec.web.sendJsonResponse({room: out.chatRoomId})
         ]]></script></actions>
         <default-response type="none"/>
     </transition>

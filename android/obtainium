@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage two verified signed APKs for one GitHub release and two Obtainium entries."""
+"""Stage one signed MR Phone APK and its Obtainium entry."""
 import argparse
 import hashlib
 import json
@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 
-def inspect(apk, app, tools):
+def inspect(apk, tools):
     def run(tool, *args):
         return subprocess.check_output([tools / tool, *args, apk], text=True)
 
@@ -20,8 +20,8 @@ def inspect(apk, app, tools):
         raise SystemExit(f"{apk} needs one release signer")
     info = run("aapt", "dump", "badging")
     package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='(\d+\.\d+\.\d+)'", info, re.M)
-    if not package or package[1] != "org.moqui." + app or "application-debuggable" in info:
-        raise SystemExit(f"Wrong package, version or debug build for {app}")
+    if not package or package[1] != "org.moqui.phone" or "application-debuggable" in info:
+        raise SystemExit("Expected a versioned MR Phone release")
     if "native-code: 'arm64-v8a'" not in info:
         raise SystemExit(f"{apk} needs ARM64 support")
     with apk.open("rb") as stream:
@@ -29,16 +29,15 @@ def inspect(apk, app, tools):
     return dict(id=package[1], code=int(package[2]), version=package[3], signer=digests[0], sha256=checksum)
 
 
-def import_config(records, repo, tag):
-    apps = []
-    for app, record in records.items():
-        filename = record["filename"]
-        url = f"{repo}/releases/download/{tag}/{filename}"
-        settings = {"appId": record["id"], "apkFilterRegEx": f"mr-{app}-.*[.]apk$"}
-        apps.append(dict(id=record["id"], url=repo, author=repo.split("/")[-2],
-                         name="MR " + app.title(), latestVersion=tag, preferredApkIndex=0,
-                         apkUrls=json.dumps([[filename, url]]), additionalSettings=json.dumps(settings)))
-    return {"apps": apps}
+def import_config(record):
+    repo = "https://github.com/moqui/mr-phone"
+    tag = "v" + record["version"]
+    filename = record["filename"]
+    url = f"{repo}/releases/download/{tag}/{filename}"
+    settings = {"appId": record["id"], "apkFilterRegEx": "mr-phone-.*[.]apk$"}
+    return {"apps": [dict(id=record["id"], url=repo, author="moqui",
+                         name="MR Phone", latestVersion=tag, preferredApkIndex=0,
+                         apkUrls=json.dumps([[filename, url]]), additionalSettings=json.dumps(settings))]}
 
 
 def stage(args):
@@ -47,30 +46,25 @@ def stage(args):
     if out.exists() and not previous.is_file():
         raise SystemExit("Use a new directory or a previous Obtainium output directory")
     old = json.loads(previous.read_text()) if previous.exists() else {}
-    records = {}
+    old_phone = old.get("phone")
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as temp:
         stage_dir = Path(temp)
-        for app in ("phone", "contacts"):
-            apk = stage_dir / (app + ".apk")
-            shutil.copyfile(getattr(args, app), apk)
-            record = records[app] = inspect(apk, app, args.tools)
-            version = record["version"]
-            filename = record["filename"] = f"mr-{app}-{version}-arm64.apk"
-            if old and record != old[app]:
-                if (record["signer"] != old[app]["signer"] or record["code"] <= old[app]["code"]
-                        or record["version"] == old[app]["version"]):
-                    raise SystemExit(f"{app} needs the same signing key and a higher version code")
-            apk.rename(stage_dir / filename)
-        if records["phone"]["version"] != records["contacts"]["version"]:
-            raise SystemExit("Use matching versions for one GitHub release")
-        if records["phone"]["signer"] != records["contacts"]["signer"]:
-            raise SystemExit("Both apps must share one release certificate")
+        apk = stage_dir / "phone.apk"
+        shutil.copyfile(args.phone, apk)
+        record = inspect(apk, args.tools)
+        filename = record["filename"] = f"mr-phone-{record['version']}-arm64.apk"
+        if previous.exists() and not old_phone:
+            raise SystemExit("Missing previous Phone signing record")
+        if old_phone and record != old_phone:
+            if (record["signer"] != old_phone["signer"] or record["code"] <= old_phone["code"]
+                    or record["version"] == old_phone["version"]):
+                raise SystemExit("Use the same signing key and a higher version code")
+        apk.rename(stage_dir / filename)
+        records = {"phone": record}
         (stage_dir / "releases.json").write_text(json.dumps(records, indent=2) + "\n")
-        config = import_config(records, "https://github.com/moqui/mr-phone", "v" + version)
-        (stage_dir / "obtainium.json").write_text(json.dumps(config, indent=2) + "\n")
-        (stage_dir / "SHA256SUMS").write_text("".join(
-            f"{row['sha256']}  {row['filename']}\n" for row in records.values()))
+        (stage_dir / "obtainium.json").write_text(json.dumps(import_config(record), indent=2) + "\n")
+        (stage_dir / "SHA256SUMS").write_text(f"{record['sha256']}  {filename}\n")
         out.mkdir(exist_ok=True)
         for item in sorted(stage_dir.iterdir(), key=lambda path: path.suffix != ".apk"):
             item.replace(out / item.name)
@@ -79,7 +73,7 @@ def stage(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for field in ("phone", "contacts", "output"):
+    for field in ("phone", "output"):
         parser.add_argument(field, type=Path)
     parser.add_argument("--tools", type=Path, required=True, help="Android SDK build-tools directory")
     stage(parser.parse_args())

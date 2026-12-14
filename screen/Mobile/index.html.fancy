@@ -4,10 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="referrer" content="no-referrer">
+    <meta name="moquiSessionToken" content="${ec.web.sessionToken}">
     <title>MR Phone</title>
     <link rel="icon" href="/mr-phone/phone.svg">
-    <link rel="stylesheet" href="/mr-phone/mobile.css">
-    <script src="/mr-phone/mobile.js" defer></script>
+    <link rel="stylesheet" href="/mr-phone/mobile.css?v=102">
+    <script src="/mr-phone/mobile.js?v=102" defer></script>
 </head>
 <body>
 <main>
@@ -17,17 +18,23 @@
                 <img id="identity" src="/mr-phone/phone.svg" width="32" height="32" alt="">
             </a>
             <h1>Chats</h1>
+            <button type="button" id="newText">Text</button>
             <button type="button" id="otherApp" hidden aria-label="Write in another app">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                     <circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/>
                     <path d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"/>
                 </svg>
             </button>
-            <button id="filter" type="button" aria-controls="folders" aria-label="Filter conversations" aria-expanded="false">
+            <button id="filter" type="button" aria-controls="folders extras" aria-label="Filter conversations" aria-expanded="false">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                     <path d="M3 6h18M6 12h12M10 18h4"/>
                 </svg>
             </button>
+        </div>
+        <div id="tools" hidden>
+            <a href="/qapps/phone/Calls/History">Call history</a>
+            <a href="/qapps/phone/Calls/History?outcome=voicemail">Voicemail</a>
+            <a href="/qapps/phone/Calls/Recordings">Recordings</a>
         </div>
         <form role="search">
             <input type="search" aria-label="Search" placeholder="Search conversations" maxlength="160">
@@ -38,6 +45,10 @@
             </button>
         </form>
         <nav id="folders" aria-label="Filters" hidden></nav>
+        <div id="extras" hidden>
+            <a id="options" href="/qapps/phone/Settings">Settings</a>
+            <a id="deviceChats" href="/qapps/phone/Chat" hidden>Device chats</a>
+        </div>
         <a id="deepSearch" href="/qapps/phone/Search" hidden>Search messages, photos and files</a>
     </header>
     <p role="status">Loading…</p>
@@ -45,6 +56,17 @@
     <button id="next" hidden>Show more</button>
     <a id="archive" href="#archived" hidden>Archived chats ›</a>
     <a id="compose" href="/qapps/phone/Chat">Start chat</a>
+    <dialog id="textLine" aria-labelledby="lineTitle">
+        <h2 id="lineTitle">New text</h2>
+        <label for="recipient">To</label>
+        <input id="recipient" type="tel" autocomplete="off" placeholder="Phone number" maxlength="40">
+        <button type="button" id="systemText">Default messaging app</button>
+        <p>For RCS, keep Google Messages as your default. Check the message type there before sending.</p>
+        <div id="lines"></div>
+        <p id="lineStatus" role="status"></p>
+        <a href="/qapps/phone/Settings/Chat">Manage connected numbers</a>
+        <button type="button" id="cancelText">Cancel</button>
+    </dialog>
     <dialog id="handoff" aria-labelledby="handoffTitle">
         <h2 id="handoffTitle">Write in another app</h2>
         <p>Choose an app and recipient on your device. The other app handles delivery and privacy.</p>
@@ -53,10 +75,14 @@
         <div><button type="button" id="dismiss">Cancel</button>
             <button type="button" id="chooseApp" disabled>Choose app</button></div>
     </dialog>
-    <footer>
-        <a href="/phone">Chats</a>
-        <a href="/qapps/phone/Calls">Calls</a>
-        <a href="/contacts">Contacts</a>
+    <template id="actions">
+        <button type="button" class="text-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 1-2Z"/><path d="M8 9h9M8 13h6"/></svg></button>
+        <a class="call-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h3l2 5-2.5 2a15 15 0 0 0 6.5 6.5l2-2.5 5 2v3c0 1.2-1 2.1-2.2 2C10 20 4 14 3 5.2 2.9 4 3.8 3 5 3Z"/></svg></a>
+    </template>
+    <footer aria-label="Main navigation" role="navigation">
+        <a href="/phone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3C6 3 2 6.5 2 12c0 2 .8 4 2.4 5.5L3 22l5-2c1.3.5 2.6.7 4 .7 6 0 10-3.5 10-8.7S18 3 12 3Z"/><path d="M8 10h8M8 14h5"/></svg>Chats</a>
+        <a href="/phone?tab=calls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h3l2 5-2.5 2a15 15 0 0 0 6.5 6.5l2-2.5 5 2v3c0 1.2-1 2.1-2.2 2C10 20 4 14 3 5.2 2.9 4 3.8 3 5 3Z"/></svg>Calls</a>
+        <a href="/contacts"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2Z"/></svg>Contacts</a>
     </footer>
 </main>
 </body>

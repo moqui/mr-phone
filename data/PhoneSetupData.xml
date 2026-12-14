@@ -13,10 +13,9 @@ along with this software (see the LICENSE.md file). If not, see
 <http://creativecommons.org/publicdomain/zero/1.0/>.
 -->
 <entity-facade-xml type="seed-initial">
-    <!-- MR Phone and MR Contacts: the members of MR_PHONE_USERS may open them, with ADMIN; ALL_USERS, which every account
-        holds, grants neither. Each service under them checks the user's own rooms and people (org.moqui.chat). -->
+    <!-- The Phone grant covers chats, calls and contacts. Services restrict records to the signed-in user. -->
     <moqui.security.UserGroup userGroupId="MR_PHONE_USERS" description="MR Phone users"/>
-    <artifactGroups artifactGroupId="MR_PHONE" description="MR Phone and MR Contacts (via their root screens)">
+    <artifactGroups artifactGroupId="MR_PHONE" description="MR Phone chats, calls and contacts">
         <artifacts artifactName="component://mr-phone/screen/Phone.xml" artifactTypeEnumId="AT_XML_SCREEN" inheritAuthz="Y"/>
         <artifacts artifactName="component://mr-phone/screen/Contacts.xml" artifactTypeEnumId="AT_XML_SCREEN" inheritAuthz="Y"/>
         <artifacts artifactName="component://mr-phone/screen/Mobile.xml" artifactTypeEnumId="AT_XML_SCREEN" inheritAuthz="Y"/>

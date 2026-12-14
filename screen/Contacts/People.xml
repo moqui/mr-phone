@@ -42,7 +42,9 @@ along with this software (see the LICENSE.md file). If not, see
         <container style="row items-center q-pa-sm">
             <label text="Contacts" type="h5" style="col q-my-none"/>
             <link url="../Add" text="Add or import" icon="sym_o_person_add" btn-type="primary"/>
-            <link url="/apps/phone/Conversations" url-type="plain" text="MR Phone" icon="sym_o_call"/>
+            <link url="/contacts" url-type="plain" text="Contacts" icon="sym_o_contacts"/>
+            <link url="/phone" url-type="plain" text="Chats" icon="sym_o_chat"/>
+            <link url="/phone?tab=calls" url-type="plain" text="Calls" icon="sym_o_call"/>
         </container>
         <form-single name="FindPeople" transition=".">
             <field name="searchText"><default-field title="Name, number or email"><text-line/></default-field></field>

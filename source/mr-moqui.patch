@@ -2697,9 +2697,16 @@ index cf7731313..1fab80a89 100644
      for (c, s) in run_order(components, args.acceptance, false)? {
          let component = &components[c];
 diff --git a/crates/moqui-mobile/Cargo.lock b/crates/moqui-mobile/Cargo.lock
-index 2d4ce3e8d..06606f53f 100644
+index 2d4ce3e8d..abba25693 100644
 --- a/crates/moqui-mobile/Cargo.lock
 +++ b/crates/moqui-mobile/Cargo.lock
+@@ -3729,5 +3729,5 @@
+ [[package]]
+ name = "moqui-mobile"
+-version = "0.1.0"
++version = "0.1.2"
+ dependencies = [
+  "aes-gcm",
 @@ -6526,8 +6526,10 @@
  version = "0.1.0"
  dependencies = [
@@ -2711,6 +2718,17 @@ index 2d4ce3e8d..06606f53f 100644
 + "sha2 0.11.3",
   "tauri",
   "tauri-plugin",
+diff --git a/crates/moqui-mobile/Cargo.toml b/crates/moqui-mobile/Cargo.toml
+index f2cc5a347..4dbe4a88f 100644
+--- a/crates/moqui-mobile/Cargo.toml
++++ b/crates/moqui-mobile/Cargo.toml
+@@ -5,5 +5,5 @@
+ [package]
+ name = "moqui-mobile"
+-version = "0.1.0"
++version = "0.1.2"
+ description = "Mobile app: the client of an MR Moqui server in a Tauri WebView"
+ edition = "2021"
 diff --git a/crates/moqui-mobile/README.md b/crates/moqui-mobile/README.md
 index fd592e913..6b131a414 100644
 --- a/crates/moqui-mobile/README.md
@@ -2844,10 +2862,19 @@ index 5dc06d917..e53e0e3e9 100644
          assertEquals("/dial", link.path)
          assertTrue("a nonce", !link.getQueryParameter("nonce").isNullOrEmpty())
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml b/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
-index d099592ee..619dd34dc 100644
+index d099592ee..53ef3b974 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
 +++ b/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
-@@ -107,4 +107,9 @@
+@@ -74,4 +74,8 @@
+          answered no browser at all. -->
+     <queries>
++        <!-- Android 11+ restricts lookup of the user's chosen texting app. -->
++        <intent>
++            <action android:name="android.provider.Telephony.SMS_DELIVER" />
++        </intent>
+         <intent>
+             <action android:name="android.media.action.IMAGE_CAPTURE" />
+@@ -107,4 +111,9 @@
          <package android:name="com.vivaldi.browser" />
          <package android:name="com.duckduckgo.mobile.android" />
 +        <!-- The account authenticators on the phone, so another build of this app signed by the same key, and its
@@ -2857,14 +2884,14 @@ index d099592ee..619dd34dc 100644
 +        </intent>
      </queries>
      <!-- The account's own mesh radio (MeshRadio.kt, plans/archive/Chat-Mesh.md §4.7, CM10). Bluetooth LE: scanning (never for the
-@@ -162,5 +167,5 @@
+@@ -162,5 +171,5 @@
                  <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
              </intent-filter>
 -            <!-- The server's SSO hand-back (org.moqui.mobile:/sso?code=...&state=..., moqui_client::sso::MOBILE_REDIRECT),
 +            <!-- The server's SSO hand-back (linkScheme:/sso?code=...&state=..., src/app_id.rs SSO_REDIRECT; linkScheme is the build's, from its application id in build.gradle.kts),
                  from the system browser: tao hands the VIEW intent to the app as RunEvent::Opened (src/lib.rs). -->
              <intent-filter>
-@@ -168,14 +173,14 @@
+@@ -168,14 +177,14 @@
                  <category android:name="android.intent.category.DEFAULT" />
                  <category android:name="android.intent.category.BROWSABLE" />
 -                <data android:scheme="org.moqui.mobile" android:path="/sso" />
@@ -2883,7 +2910,7 @@ index d099592ee..619dd34dc 100644
 +            <!-- A chat room's invite link from its join page's "Open in the MR Moqui app" (linkScheme:/join?host=&token=,
                  src/join.rs): the page in the account on that host (src/lib.rs), where the person presses Join. BROWSABLE: a
                  web page opens it; it only opens a page. -->
-@@ -184,5 +189,5 @@
+@@ -184,5 +193,5 @@
                  <category android:name="android.intent.category.DEFAULT" />
                  <category android:name="android.intent.category.BROWSABLE" />
 -                <data android:scheme="org.moqui.mobile" android:path="/join" />
@@ -3002,6 +3029,36 @@ index debdcbe39..d83261aad 100644
 +            .setData(AppLinks.link(app, "/dial?nonce=$nonce"))
              .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
          try {
+diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/ExternalLinks.kt b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/ExternalLinks.kt
+index 41b1e7d7f..b233af138 100644
+--- a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/ExternalLinks.kt
++++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/ExternalLinks.kt
+@@ -45,5 +45,5 @@
+ 
+   /**
+-   * Open [url] in another app, never back in this one. When this app does not take the URL, Android picks as it always
++   * Open smsto drafts in the default SMS app, including this app. Open other links externally. When this app does not take the URL, Android picks as it always
+    * does (the user's default browser, or its own chooser). When it does (a host of MOQUI_ANDROID_LINK_HOSTS or a scheme
+    * of MOQUI_ANDROID_LINK_SCHEMES), the user's default handler opens it if that is another app, the only other handler
+@@ -53,4 +53,18 @@
+   fun openExternal(context: Context, url: String) {
+     val uri = Uri.parse(url)
++    if (uri.scheme == "smsto") {
++      // Only open a draft in the chosen SMS app. Never guess a provider or send a message here.
++      val recipient = uri.encodedSchemeSpecificPart.orEmpty()
++      require(uri.fragment == null && recipient.matches(Regex("[+]?[0-9]{1,20}"))) { "Invalid recipient" }
++      val target = android.provider.Telephony.Sms.getDefaultSmsPackage(context)
++      if (target.isNullOrBlank()) {
++        throw ActivityNotFoundException("No default messaging app")
++      }
++      context.startActivity(Intent(Intent.ACTION_SENDTO, uri).apply {
++        setPackage(target)
++        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++      })
++      return
++    }
+     val base = Intent(Intent.ACTION_VIEW, uri).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+     val pm = context.packageManager
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/MainActivity.kt b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/MainActivity.kt
 index 8355ed8bb..d38e27e1d 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/MainActivity.kt
