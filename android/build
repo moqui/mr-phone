@@ -2,6 +2,10 @@
 set -euo pipefail
 directory=$(cd "$(dirname "$0")" && pwd)
 cd "$directory/../../../../.."
+export MR_PHONE_NATIVE="$directory/native"
+if ! git apply --reverse --check "$directory/../source/native.patch" 2>/dev/null; then
+    git apply "$directory/../source/native.patch"
+fi
 # Accept the original Phone invocation in existing build jobs.
 if [[ ${1:-} == phone ]]; then shift; fi
 if [[ ${1:-} == contacts ]]; then

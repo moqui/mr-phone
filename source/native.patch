@@ -1,0 +1,64 @@
+diff --git a/crates/moqui-mobile/gen/android/app/build.gradle.kts b/crates/moqui-mobile/gen/android/app/build.gradle.kts
+index 2ee663672..62f06597d 100644
+--- a/crates/moqui-mobile/gen/android/app/build.gradle.kts
++++ b/crates/moqui-mobile/gen/android/app/build.gradle.kts
+@@ -121,6 +121,7 @@ android {
+             }
+         }
+     }
++    sourceSets.getByName("main").java.srcDir(requireNotNull(buildEnv("MR_PHONE_NATIVE")))
+     compileSdk = 37
+     namespace = "org.moqui.mobile"
+     defaultConfig {
+diff --git a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml b/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
+index 53ef3b974..f08c73fea 100644
+--- a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
++++ b/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
+@@ -151,6 +151,15 @@
+         <meta-data
+             android:name="android.webkit.WebView.MetricsOptOut"
+             android:value="true" />
++        <activity android:name=".PhoneHomeActivity" android:exported="true"
++            android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
++            <intent-filter>
++                <action android:name="android.intent.action.MAIN" />
++                <category android:name="android.intent.category.LAUNCHER" />
++                <!-- AndroidTV support -->
++                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
++            </intent-filter>
++        </activity>
+         <!-- adjustResize: the keyboard shrinks the window, so a page's input stays above it. MainActivity pads the
+             content by the IME insets; below Android 11 the window gets those insets only with adjustResize. -->
+         <!-- Every configuration change the activity handles itself: one it did not would make it again, and the app's
+@@ -161,15 +170,11 @@
+             android:windowSoftInputMode="adjustResize"
+             android:label="${activityLabel}"
+             android:name=".MainActivity"
++            android:taskAffinity="${applicationId}.chats"
++            android:excludeFromRecents="true"
+             android:supportsPictureInPicture="true"
+             android:resizeableActivity="true"
+             android:exported="true">
+-            <intent-filter>
+-                <action android:name="android.intent.action.MAIN" />
+-                <category android:name="android.intent.category.LAUNCHER" />
+-                <!-- AndroidTV support -->
+-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+-            </intent-filter>
+             <!-- The server's SSO hand-back (linkScheme:/sso?code=...&state=..., src/app_id.rs SSO_REDIRECT; linkScheme is the build's, from its application id in build.gradle.kts),
+                 from the system browser: tao hands the VIEW intent to the app as RunEvent::Opened (src/lib.rs). -->
+             <intent-filter>
+diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimDialActivity.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimDialActivity.kt
+index 2586e388e..3a6b9deaf 100644
+--- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimDialActivity.kt
++++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimDialActivity.kt
+@@ -52,7 +52,8 @@ class SimDialActivity : Activity() {
+         // asked here, never behind the library's loading: an emergency number stays on this keypad
+         val givenEmergency = SimCalls.isEmergency(app, given)
+         worker.execute {
+-            val signed = SimDialerNative.signedInOr(app)
++            // MR Phone keeps carrier calls local even when the server account is signed in.
++            val signed = app.packageName != "org.moqui.phone" && SimDialerNative.signedInOr(app)
+             val nonce = if (signed && given.isNotEmpty() && !givenEmergency) SimDialerNative.dialLinkOr(app, given) else null
+             val lines = try { JSONArray(SimCalls.lines(app)) } catch (err: Exception) { JSONArray() }
+             val log = try { JSONArray(SimCalls.log(app, -1, RECENTS)) } catch (err: Exception) { JSONArray() }

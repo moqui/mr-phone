@@ -1,7 +1,20 @@
 # Set up MR Phone
 
-Install the Android client and the matching server component. Use test data while you check delivery.
-The APK alone does not provide an account, a server or a telephone number.
+Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/releases/latest). Keep your working dialer available during testing.
+
+- Open **Keypad** to enter a number. Until you change defaults, **Call** opens your current dialer.
+- Open **Contacts → Import phone contacts**. Allow access to Android Contacts.
+  MR Phone reads names and numbers directly. It does not copy them to your server.
+  Use **+ Add** to save a new Android contact. Tap a name to text, edit the number or open the contact.
+- Open **Calls → Set as default phone** to handle carrier calls. Review the Android prompt.
+  Allow notifications and lock-screen call alerts. Test an incoming and outgoing call before relying on it.
+  To switch back, open **Settings → Apps → Default apps → Phone app**.
+- Leave Google Messages as the default **SMS app** for personal RCS.
+  To read and reply to existing conversations inside MR Phone, see [desktop companion setup](companion/).
+  This requires Beeper Desktop. Both the desktop and companion process can read linked messages.
+  Use Google Messages directly if you need to confirm encryption or exclude SMS.
+- Open **Chats → MR chats** for the server features below. For a separate server copy of contacts,
+  export a vCard from Android Contacts, then use the server's **Contacts → Add contact → Import** form.
 
 ## 1. Prepare the server
 
@@ -27,13 +40,13 @@ Use a private test environment. No production server changes are part of install
    Turn on RCS, verify the SIM number if prompted and wait for **Connected**.
 4. To avoid automatic SMS retries, turn off **Automatically resend as text (SMS/MMS)**.
    This setting cannot make an SMS-only recipient use RCS.
-5. Open MR Phone. Enter the server address and sign in.
+5. Open **Chats → MR chats**. Enter the server address and sign in.
 6. Choose **Chats → Text**, enter the recipient, and tap **Default messaging app**.
    You can also tap the message icon beside a contact or a recent number.
 7. Check that Google Messages shows **RCS message** before sending. If it says **Text message**, stop if you require RCS.
    A lock on Send indicates end-to-end encryption. Replies and RCS history stay in Google Messages.
 
-MR Phone passes only the recipient to the Android composer. It cannot force RCS or read Google Messages conversations.
+The default messaging action passes only the recipient to Android. It cannot force RCS.
 If you choose MR Phone as the default SMS app instead, the same button opens its SIM composer for SMS/MMS.
 Device texts stay on the phone unless you enable **Texts on the server** under **Notifications on this device**.
 
@@ -43,7 +56,7 @@ Device texts stay on the phone unless you enable **Texts on the server** under *
 
 1. Keep your carrier SIM active. Use an existing [JMP](https://jmp.chat/faq) number or register a separate one.
    Keep the Jabber ID associated with that number. No port is required.
-2. In MR Phone, open **Chats → Text → Manage connected numbers**. Find **JMP** in Chat settings.
+2. In **MR chats**, open **Chats → Text → Manage connected numbers**. Find **JMP** in Chat settings.
    If the section is missing, check the number assignment and server configuration in step 1.
 3. For an existing external Jabber account, select **My JID is on another server**.
    Enter the Jabber ID and an app password if available. This authorizes the server to connect to that account.

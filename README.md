@@ -3,8 +3,17 @@
 > **In development, and not ready for production.** The full notice is at the top of the
 > [mr-moqui README](https://github.com/moqui/mr-moqui#readme).
 
-One Android app for [MR Moqui](https://github.com/moqui/mr-moqui). Install MR Phone for all three tabs.
+One Android app for [MR Moqui](https://github.com/moqui/mr-moqui). Open local calls, the keypad and device contacts without signing in.
 [Set up your server, SIM, Google Messages and JMP](SETUP.md).
+
+- **Calls** offers the Android default phone role, recent and missed calls, and SIM selection.
+- **Keypad** works without the server. Hold 0 for + and hold Delete to clear.
+- **Contacts** reads your Android phone book after permission. Search names and numbers locally.
+- **Chats** supports an optional [desktop companion](companion/) for existing Google Messages threads.
+  The desktop and phone must be online. Beeper can send SMS when RCS is unavailable.
+  Tap **Refresh** to fetch new messages. Linked chats have no background notifications in MR Phone.
+
+Open **Chats → MR chats** for the signed-in server features.
 
 - **Chats** lists conversations from connected accounts. Open a chat to add media, voice notes, a contact card or a GIF.
   Use **Text** for the default Android messaging app or a connected number. Open **Device chats** from the filters for SIM history.
@@ -14,8 +23,8 @@ One Android app for [MR Moqui](https://github.com/moqui/mr-moqui). Install MR Ph
 - **Contacts** manages the user's default personal address book. Search for duplicates and review both cards before merging.
   Tap a phone number to open the dialer. Confirm the call in MR Phone.
 
-Personal RCS and direct connections to every planned network are incomplete.
-Live calls require a configured provider. Test call quality and carrier fallback on the target phone before relying on them.
+The APK has no direct carrier RCS API. The optional desktop connection does not confirm RCS delivery or encryption.
+SIM calls use your carrier. Internet calls require a configured provider. Test call quality and carrier fallback on the target phone before relying on them.
 
 It builds on the framework's BasicComms (chat, calls, SMS, SIP, encrypted rooms) and on
 [Mantle](https://github.com/moqui/mr-mantle).
@@ -24,6 +33,7 @@ It builds on the framework's BasicComms (chat, calls, SMS, SIP, encrypted rooms)
 
 | Path | What |
 | --- | --- |
+| [android/native/](android/native/) | Android launcher, local contacts, carrier calls and linked conversations |
 | `MoquiConf.xml` | MR Phone and its contact routes, including existing address book links |
 | `screen/Phone.xml`, `screen/Phone/` | MR Phone: the conversation list of every network with who can read each (`Conversations`), one person's thread across networks (`Person`), the search of messages by person, words, kind and date (`Search`), and BasicComms' Chat, its terminal twin and its settings mounted under the app for the conversation itself |
 | `screen/Contacts.xml` | Search, contact cards, favorites, groups and import in the user’s default Mantle book |
@@ -37,7 +47,7 @@ It builds on the framework's BasicComms (chat, calls, SMS, SIP, encrypted rooms)
 ## Build from source
 
 The Android app uses the MR Moqui mobile crate. The files in `source/` supply changes to the pinned upstream sources.
-Apply both patches before building. Keep the two upstream checkouts side by side.
+Apply the two patches below. The Android build script applies `source/native.patch` for the phone launcher. Keep the two upstream checkouts side by side.
 
 Start in an empty directory with Git, ImageMagick and the [Android build prerequisites](https://github.com/moqui/mr-moqui/blob/79cee8f4e414a0d9d31162d1907aeb7a8da0bf7f/docs/Build-Test.md#android-app).
 
@@ -49,7 +59,7 @@ git -C str0m checkout 5f2183ce7c67117cd1960dfeb11bed11fc188b66
 addons="$PWD/mr-moqui/runtime/components/addon"
 git clone https://github.com/moqui/mr-mantle.git "$addons/mr-mantle"
 git -C "$addons/mr-mantle" checkout 236601f3b962e681cf2f867af2a897d95d62aa78
-git clone --branch v0.1.2 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
+git clone --branch v0.1.3 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
 git -C str0m apply "$addons/mr-phone/source/str0m.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/mr-moqui.patch"
 cd "$addons/mr-phone"
@@ -99,11 +109,14 @@ Tag the matching source commit with the mobile version prefixed by `v`.
 
 ### Fast routing checks
 
-Run these from the component root with GJS. They simulate the device and server. They send no messages.
+Run these from the component root with GJS and Python 3.11+. The simulated checks send no messages.
 
 ```sh
 gjs android/checks/mobile.js
 gjs android/checks/services.js
+python3 -B -m unittest discover -s companion
+# After assembling a release APK
+python3 android/checks/apk.py phone.apk --tools "$ANDROID_HOME/build-tools/36.0.0"
 ```
 
 ### Launcher packaging for v0.1.2
