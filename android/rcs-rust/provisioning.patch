@@ -1,0 +1,46 @@
+--- a/src/provisioning/device_configuration.rs
++++ b/src/provisioning/device_configuration.rs
+@@ -97,3 +97,3 @@
+     InvalidArgument,
+-    Forbidden,
++    Forbidden(&'static str),
+     Retry(RetryReason, u32),
+@@ -108,4 +108,4 @@
+
+-            DeviceConfigurationStatus::Forbidden => {
+-                write!(f, "Forbidden")
++            DeviceConfigurationStatus::Forbidden(stage) => {
++                write!(f, "Forbidden:{}", stage)
+             }
+@@ -397,2 +397,4 @@
+
++    // Preserve the international prefix through form-style query decoding.
++    let uri = uri.replace("&msisdn=+", "&msisdn=%2B");
+     if let Ok(url) = Url::parse(&uri) {
+@@ -642,3 +644,3 @@
+                             if is_over_cellular {
+-                                return Err(DeviceConfigurationStatus::Forbidden);
++                                return Err(DeviceConfigurationStatus::Forbidden("SetupHttps403"));
+                             } else {
+@@ -821,3 +823,3 @@
+                 } else if resp.status_code == 403 {
+-                    return Err(DeviceConfigurationStatus::Forbidden);
++                    return Err(DeviceConfigurationStatus::Forbidden("DiscoveryHttp403"));
+                 } else if resp.status_code == 404 {
+@@ -1272,3 +1274,3 @@
+             if vers_version < 0 {
+-                return Err(DeviceConfigurationStatus::Forbidden);
++                return Err(DeviceConfigurationStatus::Forbidden("DisabledProfile"));
+             }
+@@ -1371,3 +1373,3 @@
+         }
+-        return Err(DeviceConfigurationStatus::Forbidden);
++        return Err(DeviceConfigurationStatus::Forbidden("MissingProfile"));
+     } else {
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -480,3 +480,3 @@
+
+-                            DeviceConfigurationStatus::Forbidden => {
++                            DeviceConfigurationStatus::Forbidden(_) => {
+                                 if let Some(cb) = r_cb {

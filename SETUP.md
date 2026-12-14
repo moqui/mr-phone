@@ -94,7 +94,12 @@ For ordinary SMS and MMS, skip this section. Direct RCS uses the active mobile d
 2. Tap **Connect automatically** to share your data SIM’s subscriber ID with its carrier for registration.
 3. If Android withholds your SIM ID, you may see **Choose default**. Switching can disable Google Messages RCS.
    Keep your current app if you rely on it. Choosing MR Phone lets setup try again. It cannot guarantee carrier approval.
-4. Only use **Advanced settings** if your carrier provides the required details. SIM-based AKA authentication is unavailable.
+4. If setup fails, read the explanation under **RCS isn’t connected**.
+   - Use **Try with my number** if offered. Enter the number for your data SIM and confirm.
+   - For a network error, check the mobile data SIM. Use **More → Try automatic setup** to retry.
+   - A missing or disabled profile means the client cannot complete registration with that configuration.
+   - Use **Back to chats** to keep texting. To restore your previous app, select **More → Default messaging app**.
+   - Leave **More → Advanced settings** alone unless your carrier supplies the details. SIM-based AKA authentication is unavailable.
 5. If requested, tap the verification prompt and enter your carrier’s code.
 6. Wait for **Connected** before sending. Tap a disconnected status to reconnect. Check receipt on another phone.
    Send stays off until the carrier client registers. MR Phone does not resend a failed RCS message by SMS.
