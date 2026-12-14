@@ -120,7 +120,7 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
         show(panel)
         return true
     }
-    private fun guide() = host.open(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/moqui/mr-phone/tree/v0.1.6/companion")))
+    private fun guide() = host.open(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/moqui/mr-phone/tree/v0.1.7/companion")))
     private fun setup(): Unit = with(host) {
         val url = field("https://desktop.example.ts.net").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
         val secret = field("Companion key").apply {

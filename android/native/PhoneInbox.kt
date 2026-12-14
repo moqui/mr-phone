@@ -21,7 +21,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
     private val desktop = LinkedMessages(host) { phone() }
     private val rcs = RcsFeature.create(host)
     private var localOpen = true
-    private val local = LocalChats(host, { options(it) }, if (rcs == null) null else { number -> openRcs(number) })
+    private val local = LocalChats(host, { options(it) }, { chatSettings() }, { rcs?.linked == true }) { number -> openRcs(number) }
     private lateinit var panel: LinearLayout
     private var active = false
     private var linked = false
@@ -182,12 +182,9 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
     }
     private fun options(anchor: View) = with(host) {
         val menu = PopupMenu(this, anchor)
-        if (localOpen) menu.menu.add("Google Messages previews").setOnMenuItemClickListener { previews(); true }
-        else menu.menu.add("SMS inbox").setOnMenuItemClickListener { returnToTexts(); true }
-        menu.menu.add("MR chats").setOnMenuItemClickListener { server(); true }
-        if (rcs != null) menu.menu.add("Carrier RCS").setOnMenuItemClickListener { openRcs(); true }
-        menu.menu.add("Open Google Messages").setOnMenuItemClickListener { messagesApp(); true }
-        menu.menu.add("Desktop companion").setOnMenuItemClickListener { linkDesktop(); true }
+        if (rcs?.linked == true) menu.menu.add("RCS chats").setOnMenuItemClickListener { openRcs(); true }
+        if (!localOpen) menu.menu.add("SMS inbox").setOnMenuItemClickListener { returnToTexts(); true }
+        menu.menu.add("Settings").setOnMenuItemClickListener { chatSettings(); true }
         if (!localOpen && DeviceMessages.enabled(this)) menu.menu.add("Turn off phone previews").setOnMenuItemClickListener {
             DeviceMessages.setEnabled(this, false)
             refresh()
@@ -196,19 +193,22 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         }
         menu.show()
     }
+    private fun chatSettings(): Unit = with(host) {
+        val entries = mutableListOf<Pair<String, () -> Unit>>()
+        if (rcs != null) entries.add("RCS chats" to { openRcs() })
+        if (localOpen) entries.add("Google Messages previews" to { previews() })
+        entries.add("App permissions" to { settings() })
+        entries.add("Open Google Messages" to { messagesApp() })
+        entries.add("Desktop companion" to { linkDesktop() })
+        entries.add("MR chats" to { server() })
+        dialog(AlertDialog.Builder(this).setTitle("Settings")
+            .setItems(entries.map { it.first }.toTypedArray()) { _, i -> entries[i].second() })
+    }
     private fun inbox(ready: Boolean): Unit = with(host) {
         panel.removeAllViews()
         val more = icon("More", "Chat options") {}.apply { setOnClickListener { options(it) } }
         chatsTop(panel, false, {}, { linkDesktop() }, more)
         if (!ready) {
-            if (rcs != null) {
-                welcome(panel, "Chats", "Choose how to chat",
-                    "Show new Google Messages notifications, or try a separate RCS connection if your carrier supports it.",
-                    primary("Connect Google Messages") { optIn() },
-                    button("Set up carrier RCS") { openRcs() },
-                    "Neither option imports your Google Messages history.")
-                return@with
-            }
             welcome(panel,"Chats","Reply from MR Phone",
                 "See your Google Messages notifications here and reply when Google Messages allows it. No computer or server is needed.",
                 primary("Connect Google Messages") { optIn() },

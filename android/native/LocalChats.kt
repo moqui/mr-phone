@@ -21,7 +21,7 @@ import java.util.concurrent.Executors
 
 /** A foreground view of the Android SMS store. No server, local copy or notification access. */
 class LocalChats(private val host: PhoneHomeActivity, private val options: (View) -> Unit,
-                 private val carrier: ((String?) -> Unit)?) {
+                 private val chatSettings: () -> Unit, private val carrierReady: () -> Boolean, private val carrier: (String) -> Unit) {
     private data class Person(val name: String, val number: String)
     private data class Row(val id: Long, val number: String, val text: String, val time: Long, val type: Int)
     private val worker = Executors.newSingleThreadExecutor()
@@ -120,14 +120,17 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
             panel.removeAllViews()
             with(host) {
                 panel.addView(topBar("Chats", icon("More", "Chat options") {}.apply { setOnClickListener { options(it) } }), size())
-                val blocked = getPreferences(0).getBoolean("askedSms", false) && !shouldShowRequestPermissionRationale(Manifest.permission.READ_SMS)
+                val asked = getPreferences(0).getBoolean("askedSms", false)
+                val blocked = asked && !shouldShowRequestPermissionRationale(Manifest.permission.READ_SMS)
+                fun ask() {
+                    getPreferences(0).edit().putBoolean("askedSms", true).apply()
+                    requestPermissions(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS), 71)
+                }
+                if (!asked) ask()
                 welcome(panel, "Chats", "Your messages", "Read texts from this phone. Your default messaging app stays the same.",
                     primary(if (blocked) "Allow SMS in Settings" else "Show messages") {
-                        if (blocked) settings() else {
-                            getPreferences(0).edit().putBoolean("askedSms", true).apply()
-                            requestPermissions(arrayOf(Manifest.permission.READ_SMS), 71)
-                        }
-                    }, carrier?.let { button("Carrier RCS") { it(peer) } })
+                        if (blocked) settings() else ask()
+                    })
             }
             return
         }
@@ -245,7 +248,26 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
     private fun thread(raw: String): Unit = with(host) {
         val address = number(raw)
         val title = name(raw)
-        val actions = if (carrier != null && address != null) arrayOf<View>(button("RCS") { carrier.invoke(address) }) else emptyArray()
+        val actions = when {
+            address == null -> emptyArray<View>()
+            carrierReady() -> arrayOf<View>(button("RCS") { carrier(address) })
+            else -> arrayOf<View>(icon("More", "Conversation options") {}.apply {
+                setOnClickListener { anchor ->
+                    val menu = PopupMenu(host, anchor)
+                    val target = Telephony.Sms.getDefaultSmsPackage(host)
+                    if (target != null && target != packageName) {
+                        val label = if (target == "com.google.android.apps.messaging") "Open in Google Messages" else "Open in messaging app"
+                        menu.menu.add(label).setOnMenuItemClickListener {
+                            open(android.content.Intent(android.content.Intent.ACTION_SENDTO,
+                                android.net.Uri.fromParts("smsto", address, null)).setPackage(target))
+                            true
+                        }
+                    }
+                    menu.menu.add("Settings").setOnMenuItemClickListener { chatSettings(); true }
+                    menu.show()
+                }
+            })
+        }
         panel.addView(threadBar(title, { back() }, *actions), size())
         panel.addView(caption(if (title == raw) "SMS" else "$raw · SMS"), size())
         val list = box()
@@ -286,7 +308,10 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
             if (text.isBlank()) return@setOnClickListener
             val sub = SubscriptionManager.getDefaultSmsSubscriptionId()
             if (!SubscriptionManager.isValidSubscriptionId(sub)) {
-                toast("Choose a default SIM for SMS in Android settings.")
+                dialog(android.app.AlertDialog.Builder(host).setTitle("Choose a SIM for texts")
+                    .setMessage("Select a SIM in Android settings, then come back to send your message.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Settings") { _, _ -> open(android.content.Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) })
                 return@setOnClickListener
             }
             send.ready(false)
@@ -310,7 +335,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                     if (sent) {
                         if (drafts[raw] == text) drafts.remove(raw)
                         input.text.clear()
-                        status.text = "Submitted to SIM"
+                        status.visibility = View.GONE
                         if (visible) load()
                     } else {
                         status.text = "Could not send SMS"

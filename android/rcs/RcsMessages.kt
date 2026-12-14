@@ -216,7 +216,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
 
     private fun detectMccMnc(): Pair<String, String> = try {
         val tm = host.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-        val op = tm?.simOperator.orEmpty()
+        val op = tm?.createForSubscriptionId(defaultSubId())?.simOperator.orEmpty()
         if (op.length >= 5) op.substring(0, 3) to op.substring(3) else "" to ""
     } catch (_: Throwable) {
         "" to ""
@@ -246,16 +246,13 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         }
 
         if (!store.configured) {
-            statusView = caption("Carrier setup is experimental")
+            statusView = caption("").apply { visibility = View.GONE }
             panel.addView(statusView, size())
-            welcome(
-                panel,
-                "Chats",
-                "Connect your carrier",
-                "Only use this if your carrier supports independent RCS clients. Registration may affect your current RCS app. No SMS fallback or verified end-to-end encryption.",
-                primary("Configure RCS") { autoConfigDialog() },
-                button("Enter verification code") { otpDialog() }
-            )
+            welcome(panel, "Chats", "RCS chats",
+                "Try connecting with your SIM. Your carrier receives your SIM ID. This may affect RCS in your other app.",
+                primary("Connect automatically") { connectSim() },
+                button("Advanced settings") { autoConfigDialog() },
+                "You can keep texting by SMS without setting up RCS.")
             return@with
         }
 
@@ -327,15 +324,20 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     }
                     val state = st.optString("state", "idle")
                     val cfg = st.optString("config_status", "")
-                    val err = st.optString("last_error", "")
-                    statusView?.text = buildString {
-                        append("GSMA RCS · ")
-                        append(state)
-                        if (cfg.isNotBlank()) append(" ($cfg)")
-                        if (err.isNotBlank()) append(" · $err")
+                    val message = when {
+                        cfg == "otp_required" -> "Tap here to enter the code from your carrier."
+                        cfg == "error" -> "Unable to connect. You can still text by SMS."
+                        !store.configured && cfg.isBlank() -> ""
+                        !store.configured -> "Checking with your carrier…"
+                        state == "connected" -> "Connected"
+                        state == "disconnected" -> "RCS disconnected"
+                        else -> "Connecting…"
                     }
-                    if (cfg == "otp_required") statusView?.text = "Enter the code from your carrier."
-                    if (cfg == "error") statusView?.text = "Carrier setup failed. Check SIM details or contact your carrier."
+                    statusView?.apply {
+                        visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
+                        text = message
+                        setOnClickListener(if (cfg == "otp_required") View.OnClickListener { otpDialog() } else null)
+                    }
                     val snapshot = msgs.toString()
                     if (snapshot != lastMessages) {
                         lastMessages = snapshot
@@ -389,6 +391,42 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         }
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun connectSim() {
+        val sub = defaultSubId()
+        val sim = runCatching {
+            require(SubscriptionManager.isValidSubscriptionId(sub))
+            val tm = host.getSystemService(TelephonyManager::class.java)!!.createForSubscriptionId(sub)
+            val operator = tm.simOperator
+            require(operator.matches(Regex("[0-9]{5,6}")))
+            val subscriber = tm.subscriberId.orEmpty()
+            require(subscriber.matches(Regex("[0-9]{6,15}")))
+            operator to subscriber
+        }.getOrNull()
+        if (sim == null) {
+            host.dialog(AlertDialog.Builder(host).setTitle("RCS isn’t available here")
+                .setMessage("This phone couldn’t share the SIM details needed for RCS. You can keep texting by SMS or use your existing messaging app.")
+                .setPositiveButton("Back to chats") { _, _ -> host.onBackPressedDispatcher.onBackPressed() }
+                .setNegativeButton("Stay here", null))
+            return
+        }
+        provision(sub, sim.first.take(3).toInt(), sim.first.drop(3).toInt(), sim.second, "", "")
+    }
+
+    private fun provision(sub: Int, mcc: Int, mnc: Int, subscriber: String, equipment: String, number: String) {
+        worker.execute {
+            try {
+                check(sub == defaultSubId())
+                updateNetwork()
+                RcsNative.nativeInit(rcsDir)
+                RcsNative.nativeStartAutoConfig(sub, mcc, mnc, subscriber, equipment, number, rcsDir)
+                refreshState()
+            } catch (_: Exception) {
+                host.runOnUiThread { if (active) host.toast("Could not connect to RCS. SMS is still available.") }
+            }
+        }
+    }
+
     private fun autoConfigDialog(): Unit = with(host) {
         val (defMcc, defMnc) = detectMccMnc()
         val mcc = field("MCC (e.g. 310)").apply {
@@ -410,7 +448,9 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         }
         val form = box().apply {
             setPadding(dp(16), dp(8), dp(16), dp(8))
+            addView(label("Country code (MCC)", 14), size())
             addView(mcc, size().apply { bottomMargin = dp(6) })
+            addView(label("Network code (MNC)", 14), size())
             addView(mnc, size().apply { bottomMargin = dp(6) })
             addView(msisdn, size().apply { bottomMargin = dp(6) })
             addView(imsi, size().apply { bottomMargin = dp(6) })
@@ -418,7 +458,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         }
         dialog(
             AlertDialog.Builder(this)
-                .setTitle("Carrier RCS setup")
+                .setTitle("Advanced RCS settings")
                 .setView(ScrollView(this).apply { addView(form) })
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Start") { _, _ ->
@@ -435,21 +475,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                         toast("Check your active SIM and carrier details.")
                         return@setPositiveButton
                     }
-                    worker.execute {
-                        updateNetwork()
-                        RcsNative.nativeInit(rcsDir)
-                        RcsNative.nativeStartAutoConfig(
-                            defaultSubId(),
-                            mccVal,
-                            mncVal,
-                            subscriber, equipment, number,
-                            rcsDir
-                        )
-                        runOnUiThread {
-                            toast("Auto-configuration started")
-                            refreshState()
-                        }
-                    }
+                    provision(defaultSubId(), mccVal, mncVal, subscriber, equipment, number)
                 }
         )
     }
