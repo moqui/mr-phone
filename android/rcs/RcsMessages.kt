@@ -2,6 +2,10 @@ package org.moqui.mobile
 
 import android.app.AlertDialog
 import android.content.Context
+import android.app.role.RoleManager
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import org.moqui.simsms.SimRole
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.telephony.SubscriptionManager
@@ -109,7 +113,20 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         }.getOrNull() ?: number
     }
     private var currentContact: String? = null
-    private var initialized = false
+    @Volatile private var initialized = false
+    private var pendingSub = -1
+    private var provisioningSub = -1
+    private var requestedPeer: String? = null
+    private var refreshSend: ((Boolean) -> Unit)? = null
+    private val role = host.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val requested = pendingSub
+        pendingSub = -1
+        if (active && requested >= 0) {
+            if (requested != defaultSubId()) host.toast("Your data SIM changed. Start setup again.")
+            else if (SimRole.held(host)) connectSim()
+            else host.toast("Default app unchanged. Carrier setup stopped.")
+        }
+    }
 
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var foreground = false
@@ -176,6 +193,14 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     RcsNative.nativeInit(rcsDir)
                     val saved = store.load()
                     if (saved != null) {
+                        val sub = defaultSubId()
+                        if (sub < 0 || sub != saved.optInt("sub_id", -1)) {
+                            initialized = false
+                            host.runOnUiThread {
+                                if (active) statusView?.text = "Select the original data SIM or reset RCS in RCS options."
+                            }
+                            return@execute
+                        }
                         val ims = saved.optString("ims_config")
                         val rcs = saved.optString("rcs_config")
                         if (ims.isNotBlank() && rcs.isNotBlank()) {
@@ -189,7 +214,14 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     }
                     refreshState()
                 } catch (e: Throwable) {
-                    host.runOnUiThread { statusView?.text = e.message ?: "RCS native init failed" }
+                    initialized = false
+                    host.runOnUiThread {
+                        if (active) statusView?.apply {
+                            visibility = View.VISIBLE
+                            text = "RCS could not start. Tap to retry."
+                            setOnClickListener { connect() }
+                        }
+                    }
                 }
             }
         } else {
@@ -198,7 +230,9 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     }
 
     override fun compose(number: String) {
-        if (!linked || !active) return
+        if (!active) return
+        if (!linked) { requestedPeer = number; return }
+        requestedPeer = null
         val normalized = android.telephony.PhoneNumberUtils.formatNumberToE164(number, org.moqui.simsms.SimSms.countryOf(host, null).uppercase()) ?: number
         currentContact = if (number.startsWith("tel:") || number.startsWith("sip:")) number else "tel:$normalized"
         render()
@@ -215,6 +249,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     override fun leave() {
         pause()
         active = false
+        requestedPeer = null
         currentContact = null
     }
 
@@ -253,12 +288,21 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
 
     private fun options(anchor: View) = with(host) {
         val menu = PopupMenu(this, anchor)
+        menu.menu.add("Reconnect").setOnMenuItemClickListener { reconnect(); true }
         menu.menu.add("Refresh").setOnMenuItemClickListener { refreshState(); true }
         menu.menu.add("Reset carrier RCS").setOnMenuItemClickListener { resetDialog(); true }
         menu.show()
     }
 
+    private fun reconnect() {
+        refreshSend?.invoke(false)
+        statusView?.text = "Reconnecting…"
+        initialized = false
+        connect()
+    }
+
     private fun render(): Unit = with(host) {
+        refreshSend = null
         panel.removeAllViews()
         listView = null
         lastMessages = null
@@ -302,17 +346,25 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
             val input = messageField("RCS message")
             replyField = input
             val send = sendButton {}
-            send.ready(false)
-            input.doAfterTextChanged { send.ready(!it.isNullOrBlank()) }
+            var registered = false
             var isSending = false
+            fun updateSend() = send.ready(registered && !isSending && input.text.isNotBlank())
+            refreshSend = { registered = it; updateSend() }
+            input.doAfterTextChanged { updateSend() }
+            updateSend()
             send.setOnClickListener {
                 val text = input.text.toString().trim()
-                if (isSending || text.isEmpty()) return@setOnClickListener
+                if (!registered || isSending || text.isEmpty()) return@setOnClickListener
                 isSending = true
+                updateSend()
                 worker.execute {
-                    val res = JSONObject(RcsNative.nativeSendMessage(contact, text))
+                    val res = runCatching {
+                        check(defaultSubId() >= 0 && store.load()?.optInt("sub_id", -1) == defaultSubId())
+                        JSONObject(RcsNative.nativeSendMessage(contact, text))
+                    }.getOrElse { JSONObject().put("error", "Check your data SIM and reconnect RCS.") }
                     runOnUiThread {
                         isSending = false
+                        updateSend()
                         if (res.optBoolean("ok")) {
                             if (input.text.toString().trim() == text) input.text.clear()
                         } else {
@@ -339,12 +391,23 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                 val ims = st.optString("ims_config")
                 val rcs = st.optString("rcs_config")
                 if (st.optString("config_status") == "configured" && ims.isNotBlank() && rcs.isNotBlank() && !store.configured) {
+                    val sub = provisioningSub
+                    if (sub < 0 || sub != defaultSubId()) {
+                        RcsNative.nativeDisconnect()
+                        host.runOnUiThread {
+                            if (active) statusView?.apply {
+                                visibility = View.VISIBLE
+                                text = "SIM setup changed. Start registration again."
+                            }
+                        }
+                        return@execute
+                    }
                     val saved = JSONObject()
-                        .put("sub_id", defaultSubId())
+                        .put("sub_id", sub)
                         .put("ims_config", ims)
                         .put("rcs_config", rcs)
                     store.save(saved)
-                    RcsNative.nativeConfigureAndConnect(defaultSubId(), rcsDir, ims, rcs)
+                    RcsNative.nativeConfigureAndConnect(sub, rcsDir, ims, rcs)
                 }
 
                 host.runOnUiThread {
@@ -364,24 +427,33 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                         }
                         return@runOnUiThread
                     }
+                    if (store.configured && requestedPeer != null) {
+                        compose(requestedPeer!!)
+                        return@runOnUiThread
+                    }
                     if (store.configured && listView == null) {
                         render()
                     }
                     val state = st.optString("state", "idle")
                     val cfg = st.optString("config_status", "")
+                    refreshSend?.invoke(state == "connected" && cfg != "error")
                     val message = when {
                         cfg == "otp_required" -> "Tap here to enter the code from your carrier."
-                        cfg == "error" -> "Unable to connect. You can still text by SMS."
+                        cfg == "error" -> registrationError(st.optString("last_error"))
                         !store.configured && cfg.isBlank() -> ""
                         !store.configured -> "Checking with your carrier…"
                         state == "connected" -> "Connected"
-                        state == "disconnected" -> "RCS disconnected"
-                        else -> "Connecting…"
+                        state == "disconnected" -> "RCS disconnected. Tap to reconnect."
+                        else -> "Connecting… Tap to retry."
                     }
                     statusView?.apply {
                         visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
                         text = message
-                        setOnClickListener(if (cfg == "otp_required") View.OnClickListener { otpDialog() } else null)
+                        setOnClickListener(when {
+                            cfg == "otp_required" -> View.OnClickListener { otpDialog() }
+                            store.configured && state != "connected" -> View.OnClickListener { reconnect() }
+                            else -> null
+                        })
                     }
                     val snapshot = msgs.toString()
                     if (snapshot != lastMessages) {
@@ -391,7 +463,14 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                 }
             } catch (e: Throwable) {
                 host.runOnUiThread {
-                    if (active) statusView?.text = e.message ?: "RCS error"
+                    if (active) {
+                        refreshSend?.invoke(false)
+                        statusView?.apply {
+                            visibility = View.VISIBLE
+                            text = "Could not check RCS. Tap to retry."
+                            setOnClickListener { reconnect() }
+                        }
+                    }
                 }
             }
         }
@@ -420,7 +499,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     android.text.format.DateUtils.isToday(t) -> DateFormat.getTimeFormat(host).format(Date(t))
                     else -> DateFormat.getDateFormat(host).format(Date(t))
                 }
-                val preview = last.optString("text").let { if (last.optBoolean("mine")) "You: $it" else it }
+                val preview = ReactionText.preview(last.optString("text")).let { if (last.optBoolean("mine")) "You: $it" else it }
                 lv.addView(chatRow(displayName(peer), preview, time) {
                     currentContact = peer
                     render()
@@ -439,6 +518,10 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     @android.annotation.SuppressLint("MissingPermission")
     private fun connectSim() {
         val sub = defaultSubId()
+        if (!SubscriptionManager.isValidSubscriptionId(sub)) {
+            host.toast("Select a SIM for mobile data in Android settings first.")
+            return
+        }
         val sim = runCatching {
             require(SubscriptionManager.isValidSubscriptionId(sub))
             val tm = host.getSystemService(TelephonyManager::class.java)!!.createForSubscriptionId(sub)
@@ -449,6 +532,20 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
             operator to subscriber
         }.getOrNull()
         if (sim == null) {
+            if (Build.VERSION.SDK_INT >= 29 && !SimRole.held(host)) {
+                val roles = host.getSystemService(RoleManager::class.java)
+                if (roles?.isRoleAvailable(RoleManager.ROLE_SMS) == true) {
+                    host.dialog(AlertDialog.Builder(host).setTitle("Try carrier RCS with MR Phone?")
+                        .setMessage("Android needs a default texting app to read this SIM ID. Switching can turn off Google Messages RCS. Your carrier may still decline registration. Keep Google Messages if you rely on it.")
+                        .setNegativeButton("Keep current app", null)
+                        .setPositiveButton("Choose default") { _, _ ->
+                            pendingSub = sub
+                            runCatching { role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_SMS)) }
+                                .onFailure { pendingSub = -1; host.toast("Could not open Android’s texting app settings.") }
+                        })
+                    return
+                }
+            }
             host.dialog(AlertDialog.Builder(host).setTitle("RCS isn’t available here")
                 .setMessage("This phone couldn’t share the SIM details needed for RCS. You can keep texting by SMS or use your existing messaging app.")
                 .setPositiveButton("Back to chats") { _, _ -> host.onBackPressedDispatcher.onBackPressed() }
@@ -462,6 +559,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         worker.execute {
             try {
                 check(sub == defaultSubId())
+                provisioningSub = sub
                 updateNetwork()
                 RcsNative.nativeInit(rcsDir)
                 RcsNative.nativeStartAutoConfig(sub, mcc, mnc, subscriber, equipment, number, rcsDir)
@@ -470,6 +568,15 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                 host.runOnUiThread { if (active) host.toast("Could not connect to RCS. SMS is still available.") }
             }
         }
+    }
+
+    private fun registrationError(reason: String) = when {
+        "RequireCellularNetworkOrMsisdn" in reason -> "Use mobile data on this SIM and try again with Wi-Fi off."
+        "Forbidden" in reason -> "Your carrier declined RCS registration. Check support with your carrier."
+        "NetworkIO" in reason -> "Could not reach the carrier. Check mobile data and try again."
+        "ServiceUnavailable" in reason -> "Carrier setup is unavailable. Try again later."
+        "InvalidArgument" in reason -> "Check the SIM and carrier details before trying again."
+        else -> "RCS registration failed. SMS is still available."
     }
 
     private fun autoConfigDialog(): Unit = with(host) {

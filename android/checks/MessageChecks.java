@@ -18,6 +18,30 @@ class MessageChecks {
         check(!org.moqui.mobile.ChatMediaKt.matchesMedia("Videos", "", "", List.of(photo)));
         check(org.moqui.mobile.ChatMediaKt.matchesMedia("Links", "example", "https://example.org", List.of()));
         check(!org.moqui.mobile.ChatMediaKt.matchesMedia("Links", "", "plain text", List.of()));
+        var source = message("Good morning :D", true);
+        var heart = message("“\u200b❤️\u200b to “ Good morning :D ””", false);
+        var reacted = MessageActionsKt.withReactions(List.of(source, heart));
+        check(reacted.size() == 1 && "❤️".equals(reacted.get(0).getReactions().get("Avery")));
+        var codec = org.moqui.mobile.ReactionText.INSTANCE;
+        for (var emoji : List.of("❤️", "😂", "👍🏽", "👨‍👩‍👧‍👦", "👩🏽‍💻", "🇺🇸", "1️⃣", "🎉", "🫠")) {
+            var wire = codec.draft(emoji, source.getText(), null);
+            check(wire.equals("\u200b" + emoji + "\u200b to “" + source.getText() + "”"));
+            var add = message(wire, false);
+            var remove = message(codec.draft(emoji, source.getText(), emoji), false);
+            var change = MessageActionsKt.withReactions(List.of(source, heart, add));
+            check(change.size() == 1 && emoji.equals(change.get(0).getReactions().get("Avery")));
+            var cleared = MessageActionsKt.withReactions(List.of(source, add, remove));
+            check(cleared.size() == 1 && cleared.get(0).getReactions().isEmpty());
+        }
+        check(codec.parse("Reacted 🔥 to \"okay\"").getEmoji().equals("🔥"));
+        check(codec.parse("Laughed at “okay”").getEmoji().equals("😂"));
+        check(codec.parse("Removed a heart from “okay”").getRemove());
+        check(codec.parse("Walk to “the park”") == null);
+        check(codec.parse("❤️ to “okay” plus a comment") == null);
+        check(codec.parse("❤️ to “ ”") == null);
+        check(!codec.valid("😀😀") && !codec.valid("Hi"));
+        check(MessageActionsKt.withReactions(List.of(source, source, heart)).size() == 3);
+        check(MessageActionsKt.withReactions(List.of(heart, source)).size() == 2);
         var original = message("See you at noon", false);
         var reply = message("Added 👍 to “See you at noon”", true);
         var pair = MessageActionsKt.withReactions(List.of(original, reply));
@@ -38,6 +62,6 @@ class MessageChecks {
             MmsText.INSTANCE.encode(List.of("invalid"), "test", "test");
             throw new AssertionError();
         } catch (IllegalArgumentException expected) {}
-        System.out.println("Reaction matching and text MMS encoding passed");
+        System.out.println("Media filters, reaction matching, changes, removals and text MMS encoding passed");
     }
 }

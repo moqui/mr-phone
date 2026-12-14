@@ -258,7 +258,7 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
                 val item = rows.optJSONObject(index) ?: continue
                 val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
                 val name = item.optString("title").ifBlank { "Conversation" }
-                list.addView(chatRow(name, item.optString("preview"), "") { thread = id; chatTitle = name; show(panel) }, size())
+                list.addView(chatRow(name, ReactionText.preview(item.optString("preview")), "") { thread = id; chatTitle = name; show(panel) }, size())
             }
             return@with
         }

@@ -184,7 +184,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         linked = false
         rcsOpen = true
         client.show(panel)
-        if (number != null && client.linked) client.compose(number)
+        if (number != null) client.compose(number)
     }
     private fun options(anchor: View) = with(host) {
         val menu = PopupMenu(this, anchor)
@@ -262,7 +262,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         }
         rows.filter { it.identified }.forEach { chat ->
             val last = chat.messages.lastOrNull()
-            val preview = last?.let { if (it.mine) "You: " + it.text else it.text }.orEmpty()
+            val preview = last?.let { (if (it.mine) "You: " else "") + ReactionText.preview(it.text) }.orEmpty()
             val time = if (DateUtils.isToday(chat.updated)) DateFormat.getTimeFormat(this) else DateFormat.getDateFormat(this)
             list.addView(chatRow(chat.title, preview, time.format(Date(chat.updated))) { conversation(chat.key, chat.title) }, size())
         }

@@ -385,14 +385,14 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 for (chat in carrierChats) {
                     val match = chat.history.lastOrNull { matchesMedia(category, q, it, emptyList()) }
                     if (match != null || (category == "All" && chat.title.contains(q, true)))
-                        chats.add(chat.copy(text = if (match != null) "RCS · $match" else chat.text))
+                        chats.add(chat.copy(text = if (match != null) "RCS · " + ReactionText.preview(match) else chat.text))
                 }
                 if (DeviceMessages.enabled(host) && DeviceMessages.granted(host)) {
                     DeviceMessages.chats().filter { it.identified }.forEach { chat ->
                         val match = chat.messages.lastOrNull { matchesMedia(category, q, it.text, emptyList()) }
                         val text = (match ?: chat.messages.lastOrNull())?.text.orEmpty()
                         if ((category == "All" && chat.title.contains(q, true)) || match != null)
-                            chats.add(ChatPreview(chat.title, "Google Messages · " + text,
+                            chats.add(ChatPreview(chat.title, "Google Messages · " + ReactionText.preview(text),
                             chat.updated) { preview(chat.key, chat.title) })
                     }
                 }
@@ -404,7 +404,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                     !(category == "All" && title.contains(q, true))) continue
                 val prefix = when (row.type) { 1 -> ""; 5 -> "Failed · "; else -> "You: " }
                 val route = if (row.members.isEmpty()) "SMS" else "MMS"
-                chats.add(ChatPreview(title, "$route · " + prefix + row.text, row.time, parts = row.parts) { openThread(row.number, row) })
+                chats.add(ChatPreview(title, "$route · " + prefix + ReactionText.preview(row.text), row.time, parts = row.parts) { openThread(row.number, row) })
             }
             for (chat in chats.sortedByDescending { it.time }) {
                 val time = DateUtils.formatDateTime(this, chat.time, if (DateUtils.isToday(chat.time))
@@ -462,6 +462,10 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
             else -> arrayOf<View>(icon("More", "Conversation options") {}.apply {
                 setOnClickListener { anchor ->
                     val menu = PopupMenu(host, anchor)
+                    if (rcs != null) menu.menu.add("Set up carrier RCS").setOnMenuItemClickListener {
+                        carrier(address)
+                        true
+                    }
                     val target = Telephony.Sms.getDefaultSmsPackage(host)
                     if (target != null && target != packageName) {
                         val label = if (target == "com.google.android.apps.messaging") "Open in Google Messages" else "Open in messaging app"

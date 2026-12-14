@@ -12,8 +12,8 @@ import android.widget.LinearLayout
 private val emojiChoices = listOf("👍" to "Like", "❤️" to "Love", "😂" to "Laugh",
     "😮" to "Surprise", "😢" to "Sad", "👎" to "Dislike")
 
-private fun excerpt(text: String): String {
-    val compact = text.trim().replace(Regex("\\s+"), " ")
+internal fun excerpt(text: String): String {
+    val compact = ReactionText.compact(text)
     if (compact.codePointCount(0, compact.length) <= 96) return compact
     return compact.substring(0, compact.offsetByCodePoints(0, 96)) + "…"
 }
@@ -22,19 +22,25 @@ private fun excerpt(text: String): String {
 internal fun withReactions(messages: List<Bubble>): List<Bubble> {
     val originals = mutableMapOf<String, Int>()
     val rows = mutableListOf<Bubble>()
-    val pattern = Regex("Added (👍|❤️|😂|😮|😢|👎) to “(.+)”")
     for (message in messages) {
-        val match = pattern.matchEntire(message.text)
-        val index = match?.let { originals[it.groupValues[2]] }
-        if (match != null && index != null && index >= 0 && message.status.lowercase() !in listOf("failed", "sending…", "sending") && !message.status.startsWith("failed:")) {
+        val match = if (message.parts.isEmpty() && !message.status.startsWith("failed", true) &&
+            !message.status.startsWith("sending", true)) ReactionText.parse(message.text) else null
+        val index = match?.let { originals[it.quote] }
+        if (match != null && index != null && index >= 0) {
             val original = rows[index]
             val who = if (message.mine) "You" else message.sender
-            rows[index] = original.copy(reactions = original.reactions + (who to match.groupValues[1]))
-        } else {
-            val quote = excerpt(message.text)
-            originals[quote] = if (quote in originals) -1 else rows.size
-            rows.add(message)
+            val current = original.reactions[who]
+            if (!match.remove || current == match.emoji) {
+                rows[index] = original.copy(reactions = if (match.remove) original.reactions - who
+                    else original.reactions + (who to match.emoji))
+                continue
+            }
         }
+        val full = ReactionText.compact(message.text)
+        for (quote in setOf(full, excerpt(full))) {
+            originals[quote] = if (quote in originals) -1 else rows.size
+        }
+        rows.add(message)
     }
     return rows
 }
@@ -69,17 +75,38 @@ internal fun PhoneHomeActivity.messageActions(bubble: Bubble, input: EditText?, 
         if (input != null) sheet.addView(button("Edit and retry") { draft(bubble.text) }, size())
     }
     if (!pending && !failed && input != null && input.isShown && input.isEnabled) {
+        val previous = bubble.reactions["You"]
+        fun react(emoji: String) {
+            if (input.text.isNotBlank()) {
+                toast("Send or clear your draft before reacting.")
+                return
+            }
+            draft(ReactionText.draft(emoji, bubble.text, previous))
+        }
         val choices = box(false).apply { gravity = Gravity.CENTER }
         for ((emoji, title) in emojiChoices) {
             choices.addView(label(emoji, 23).apply {
                 gravity = Gravity.CENTER
-                contentDescription = "React: $title"
+                contentDescription = if (previous == emoji) "Remove $title" else "React: $title"
                 isFocusable = true
-                background = ripple(pill(soft))
+                background = ripple(pill(if (previous == emoji) selected else soft))
                 setPadding(0,0,0,0)
-                setOnClickListener { draft("Added $emoji to “${excerpt(bubble.text)}”") }
+                setOnClickListener { react(emoji) }
             }, LinearLayout.LayoutParams(dp(48),dp(48)).apply { marginEnd = dp(3) })
         }
+        choices.addView(icon("Plus", "Choose another emoji") {
+            val field = field("Emoji").apply { setSingleLine(); gravity = Gravity.CENTER }
+            val picker = this@messageActions.dialog(AlertDialog.Builder(this)
+                .setTitle("React with an emoji").setView(field)
+                .setNegativeButton("Cancel", null).setPositiveButton("Use emoji", null))
+            picker.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = field.text.toString().trim()
+                if (!ReactionText.valid(value)) field.error = "Enter one emoji"
+                else { picker.dismiss(); react(value) }
+            }
+        })
+        if (previous != null && emojiChoices.none { it.first == previous })
+            sheet.addView(button("Remove $previous") { react(previous) }, size())
         sheet.addView(HorizontalScrollView(this).apply {
             isFillViewport = true
             addView(choices)

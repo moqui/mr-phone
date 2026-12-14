@@ -9,7 +9,10 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
   Screenshots and screen sharing can include message text. The companion key, advanced SIM settings and carrier code dialogs block capture.
   Tap **Chat options → Show contact names** if names are missing. Allow access to contacts.
   Hold a message and choose an emoji. Review the quoted reply and tap Send. The composer shows the transport.
-  MR Phone puts a badge on a unique matching message. Other apps may show the reaction as text.
+  Tap **+** to choose another emoji from your keyboard. Tap a badge to change your reaction. Choose your current reaction again to remove it.
+  MR Phone displays a badge when a quoted reaction matches one earlier message in the loaded conversation.
+  It reads emoji replies, earlier MR Phone replies and common English Tapbacks. Unmatched or ambiguous replies stay visible.
+  These are text messages, including changes and removals. Other apps may show the text. Carrier charges may apply.
   Tap **Search messages** for Photos, Videos, Audio, Files and Links. Search local MMS by filename, type or caption.
   Photos have thumbnails. Tap an attachment to choose a viewer. MR Phone copies that part to private cache for the viewer.
   The viewer can read that file. The viewer limit is 32 MiB. Search does not read words inside images or documents.
@@ -62,12 +65,15 @@ Carrier registration can affect RCS in your current app. Keep your existing setu
 
 For ordinary texting, skip this section. To use existing Google Messages RCS, open a conversation and select **Conversation options → Open in Google Messages** when available.
 
-1. For independent RCS, open **Chats → Chat options → Settings → RCS chats**.
+1. For independent RCS, open **Chats → Chat options → RCS chats**.
+   From a text conversation, use **Conversation options → Set up carrier RCS** to keep the recipient selected.
 2. Tap **Connect automatically** to share your data SIM’s subscriber ID with its carrier for registration.
-3. If Android blocks access, choose **Back to chats** to continue using SMS.
+3. If Android withholds your SIM ID, you may see **Choose default**. Switching can disable Google Messages RCS.
+   Keep your current app if you rely on it. Choosing MR Phone lets setup try again. It cannot guarantee carrier approval.
 4. Only use **Advanced settings** if your carrier provides the required details. SIM-based AKA authentication is unavailable.
 5. If requested, tap the verification prompt and enter your carrier’s code.
-6. Wait for **Connected** before sending. Check receipt on another phone.
+6. Wait for **Connected** before sending. Tap a disconnected status to reconnect. Check receipt on another phone.
+   Send stays off until the carrier client registers. MR Phone does not resend a failed RCS message by SMS.
 
 This client supports text only. It has no SMS fallback, verified end-to-end encryption or background delivery guarantee.
 The app keeps up to 500 messages in process memory. It stores saved provisioning documents with Android Keystore encryption.

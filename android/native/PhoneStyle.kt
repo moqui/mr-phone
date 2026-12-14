@@ -457,6 +457,7 @@ fun PhoneHomeActivity.bubbles(list: LinearLayout, messages: List<Bubble>, chatNa
             val stack = box().apply { gravity = if (m.mine) Gravity.START else Gravity.END }
             stack.addView(message, LinearLayout.LayoutParams(-2, -2))
             stack.addView(label(m.reactions.values.joinToString(" "), 16).apply {
+                setOnClickListener { messageActions(m, input, transport) }
                 contentDescription = m.reactions.entries.joinToString { "${it.key} ${it.value}" }
                 background = pill(soft).apply { setStroke(dp(2), paper) }
                 setPadding(dp(7), dp(3), dp(7), dp(3))
