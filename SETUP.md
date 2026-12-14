@@ -24,6 +24,23 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
 - Open **Chats → MR chats** for the server features below. For a separate server copy of contacts,
   export a vCard from Android Contacts, then use the server's **Contacts → Add contact → Import** form.
 
+## Experimental carrier RCS
+
+This option requires a build with `--rcs`. It does not import Google Messages history.
+Carrier registration can affect RCS in your current app. Keep your existing setup if you depend on it.
+
+1. Ask your carrier whether it supports independent GSMA clients and SMS verification. SIM-based AKA authentication is unavailable.
+2. Select your active data SIM. Open **Chats → Chat options → Carrier RCS → Configure RCS**.
+3. Check the country and network codes. Enter your carrier-provided IMSI. Only enter other details if your carrier requires them.
+4. Tap **Start**. The app sends the entered identifiers to the carrier provisioning service.
+5. If prompted, tap **Enter verification code**. Enter the SMS code from your carrier.
+6. Wait for **connected** before starting a chat. A failed registration cannot send messages.
+7. Use **New** to enter a recipient with a country code. Check receipt on another phone.
+
+This client supports text only. It has no SMS fallback, verified end-to-end encryption or background delivery guarantee.
+The app keeps up to 500 messages in process memory. It stores saved provisioning documents with Android Keystore encryption.
+The carrier library uses a temporary file in app-private storage during setup. **Reset** clears the saved configuration.
+
 ## 1. Prepare the server
 
 If someone runs your server, ask for the HTTPS address and a test account that can open `/phone`.

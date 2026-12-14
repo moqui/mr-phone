@@ -29,7 +29,7 @@ Open **Chats → MR chats** for the signed-in server features.
 - **Contacts** manages the user's default personal address book. Search for duplicates and review both cards before merging.
   Tap a phone number to open the dialer. Confirm the call in MR Phone.
 
-The APK has no direct carrier RCS API. The optional desktop connection does not confirm RCS delivery or encryption.
+Builds with `--rcs` include a separate experimental carrier client. See [carrier setup](SETUP.md#experimental-carrier-rcs). The optional desktop connection does not confirm RCS delivery or encryption.
 SIM calls use your carrier. Internet calls require a configured provider. Test call quality and carrier fallback on the target phone before relying on them.
 
 It builds on the framework's BasicComms (chat, calls, SMS, SIP, encrypted rooms) and on
@@ -70,6 +70,12 @@ git -C str0m apply "$addons/mr-phone/source/str0m.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/mr-moqui.patch"
 cd "$addons/mr-phone"
 android/build --target aarch64 --apk
+```
+
+To include the optional native GSMA RCS client (`rust-rcs-client`, Apache-2.0, gated behind Cargo feature `rcs`), pass `--rcs` (or set `MOQUI_ANDROID_RCS=1`):
+
+```sh
+android/build --rcs --target aarch64 --apk
 ```
 
 ## Server checks

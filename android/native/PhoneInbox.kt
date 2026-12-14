@@ -19,9 +19,11 @@ import java.util.Date
 /** Render active Google Messages notifications. Keep the composer intact when notifications change. */
 class PhoneInbox(private val host: PhoneHomeActivity) {
     private val desktop = LinkedMessages(host) { phone() }
+    private val rcs = RcsFeature.create(host)
     private lateinit var panel: LinearLayout
     private var active = false
     private var linked = false
+    private var rcsOpen = false
     private var current: String? = null
     private var redraw: (() -> Unit)? = null
     private var pendingKey: String? = null
@@ -30,35 +32,54 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
     fun show(container: LinearLayout) {
         active = true
         panel = container
+        if (rcs != null && rcs.linked && !linked) {
+            rcsOpen = true
+            rcs.show(panel)
+            return
+        }
         resume()
     }
     fun resume() {
         if (!active) return
+        if (rcsOpen && rcs != null) {
+            rcs.resume()
+            return
+        }
         if (linked) {
             desktop.resume()
             return
         }
-        DeviceMessages.observe { if (active && !linked) refresh() }
+        DeviceMessages.observe { if (active && !linked && !rcsOpen) refresh() }
         refresh()
     }
     fun pause() {
         DeviceMessages.observe(null)
         desktop.pause()
+        rcs?.pause()
     }
     fun leave() {
         pause()
         desktop.leave()
+        rcs?.leave()
         active = false
         linked = false
+        rcsOpen = false
         reset()
     }
-    fun close() { leave(); desktop.close() }
+    fun close() { leave(); desktop.close(); rcs?.close() }
     private fun reset() {
         current = null
         redraw = null
         host.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
     fun back(): Boolean {
+        if (rcsOpen && rcs != null) {
+            if (rcs.back()) return true
+            rcsOpen = false
+            rcs.leave()
+            resume()
+            return true
+        }
         if (linked) {
             if (desktop.back()) return true
             phone()
@@ -84,7 +105,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         desktop.show(panel)
     }
     private fun refresh() {
-        if (!active || linked) return
+        if (!active || linked || rcsOpen) return
         val ready = DeviceMessages.enabled(host) && DeviceMessages.granted(host)
         if (!ready) reset()
         else host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -125,8 +146,17 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         if (intent != null) open(intent)
         else toast("Install or turn on Google Messages first.")
     }
+    private fun openRcs() {
+        val client = rcs ?: return
+        DeviceMessages.observe(null)
+        reset()
+        linked = false
+        rcsOpen = true
+        client.show(panel)
+    }
     private fun options(anchor: View) = with(host) {
         val menu = PopupMenu(this, anchor)
+        if (rcs != null) menu.menu.add("Carrier RCS").setOnMenuItemClickListener { openRcs(); true }
         menu.menu.add("Open Google Messages").setOnMenuItemClickListener { messagesApp(); true }
         menu.menu.add("Desktop companion").setOnMenuItemClickListener { linkDesktop(); true }
         if (DeviceMessages.enabled(this)) menu.menu.add("Turn off phone previews").setOnMenuItemClickListener {
@@ -142,6 +172,14 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         val more = icon("More", "Chat options") {}.apply { setOnClickListener { options(it) } }
         chatsTop(panel, false, {}, { linkDesktop() }, more)
         if (!ready) {
+            if (rcs != null) {
+                welcome(panel, "Chats", "Choose how to chat",
+                    "Show new Google Messages notifications, or try a separate RCS connection if your carrier supports it.",
+                    primary("Connect Google Messages") { optIn() },
+                    button("Set up carrier RCS") { openRcs() },
+                    "Neither option imports your Google Messages history.")
+                return@with
+            }
             welcome(panel,"Chats","Reply from MR Phone",
                 "See your Google Messages notifications here and reply when Google Messages allows it. No computer or server is needed.",
                 primary("Connect Google Messages") { optIn() },

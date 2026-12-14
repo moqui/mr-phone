@@ -8,6 +8,7 @@ import re
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("apk", type=Path)
 parser.add_argument("--tools", required=True, type=Path)
+parser.add_argument("--rcs", action=argparse.BooleanOptionalAction, default=None)
 args = parser.parse_args()
 
 
@@ -32,6 +33,21 @@ for item in ["org.moqui.simdialer.SimInCallService", "android.telecom.InCallServ
 resources = run("aapt2", "dump", "resources", args.apk)
 with zipfile.ZipFile(args.apk) as apk:
     files = set(apk.namelist())
+    library = "lib/arm64-v8a/libmr_phone_rcs.so"
+    if args.rcs is not None:
+        dex = [apk.read(name) for name in files if re.fullmatch(r"classes[0-9]*[.]dex", name)]
+        for cls in (b"Lorg/moqui/mobile/RcsMessages;", b"Lorg/moqui/mobile/RcsNative;"):
+            if any(cls in data for data in dex) != args.rcs:
+                raise SystemExit(f"Unexpected RCS class packaging: {cls}")
+        if (library in files) != args.rcs:
+            raise SystemExit("Unexpected RCS JNI packaging")
+        if args.rcs:
+            so = apk.read(library)
+            source = (Path(__file__).resolve().parents[1] / "rcs/RcsNative.kt").read_text()
+            for method in re.findall(r"external fun (\w+)", source):
+                if b"Java_org_moqui_mobile_RcsNative_" + method.encode() + b"\0" not in so:
+                    raise SystemExit(f"Missing JNI method: {method}")
+            print("RCS classes and JNI exports passed")
     for path in re.findall(r"\(file\) (res/\S+)", resources):
         if path not in files:
             raise SystemExit(f"Missing Android resource: {path}")
