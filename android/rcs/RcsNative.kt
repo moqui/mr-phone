@@ -7,6 +7,14 @@ object RcsNative {
         System.loadLibrary("mr_phone_rcs")
     }
 
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    internal var listener: ((Boolean) -> Unit)? = null
+
+    /** Called by the carrier runtime. Never block a network callback on disk or Android UI. */
+    fun messagesChanged(incoming: Boolean) {
+        main.post { listener?.invoke(incoming) }
+    }
+
     external fun nativeNetwork(cellular: Boolean, servers: String)
     external fun nativeAvailable(): Boolean
     external fun nativeInit(fsRootDir: String): String

@@ -5,7 +5,10 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
 - Open **Chats**. Allow SMS access when Android asks. You can keep your default messaging app.
   Tap **Start chat** to choose a contact or enter a number. **Send SMS** uses the default SMS SIM. Carrier charges may apply.
   Chats reads SMS and MMS from Android. It also lists active Google Messages previews and connected carrier RCS conversations by time.
-  Tap a row to reply through its source. Google Messages RCS history stays in Google Messages.
+  When carrier RCS is configured, eligible phone numbers use RCS first. Open **Conversation options → Use SMS** to switch explicitly.
+  That choice lasts for this conversation view. Drafts are separate. The composer names the active route.
+  Direct RCS needs carrier service. It does not require a server account, desktop or Google Messages.
+  Google Messages RCS history stays in Google Messages.
   Screenshots and screen sharing can include message text. The companion key, advanced SIM settings and carrier code dialogs block capture.
   Tap **Chat options → Show contact names** if names are missing. Allow access to contacts.
   Hold a message and choose an emoji. Review the quoted reply and tap Send. The composer shows the transport.
@@ -17,7 +20,9 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
   Photos have thumbnails. Tap an attachment to choose a viewer. MR Phone copies that part to private cache for the viewer.
   The viewer can read that file. The viewer limit is 32 MiB. Search does not read words inside images or documents.
   Check the recipients before sending a group MMS. Carrier charges may apply.
-  If Android restricts SMS access, use **Chat options → Settings** to open Google Messages or set up previews.
+  Use **Chat options → Settings → Message notifications** to allow Android alerts.
+  The default SMS app receives SMS and MMS in the background. Direct RCS alerts depend on a running client and live carrier connection.
+  Force-stop, process termination, network loss or a reboot can interrupt RCS. Open Chats to reconnect.
 - Open **Keypad** to enter a number. Until you change defaults, **Call** opens your current dialer.
 - Open **Contacts → Show my contacts**. Allow access to Android Contacts.
   MR Phone reads names and numbers directly. It does not copy them to your server.
@@ -42,8 +47,8 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
 
 ## Texts on the server
 
-Android keeps the local SMS and MMS records. The optional account sync stores a second copy on your server.
-The server can read synced messages and pictures. This excludes carrier RCS and Google Messages notification previews.
+Android keeps the local SMS and MMS records. No server account is needed for native messaging. The optional account sync stores a second copy on your server.
+The server can read synced messages and pictures. Existing SIM sync supports two-way messaging, so leave it off for local-only use. This excludes carrier RCS and Google Messages notification previews.
 
 **Changing the default texting app can turn off Google Messages RCS.** Keep Google Messages as default if you depend on it.
 The SIM sync needs MR Phone as default. Use the following steps only if you accept that change.
@@ -63,7 +68,7 @@ The native Chats list reads Android messages locally. Server search runs separat
 This option requires a build with `--rcs`. It does not import Google Messages history.
 Carrier registration can affect RCS in your current app. Keep your existing setup if you depend on it.
 
-For ordinary texting, skip this section. To use existing Google Messages RCS, open a conversation and select **Conversation options → Open in Google Messages** when available.
+For ordinary SMS and MMS, skip this section. Direct RCS uses the active mobile data SIM.
 
 1. For independent RCS, open **Chats → Chat options → RCS chats**.
    From a text conversation, use **Conversation options → Set up carrier RCS** to keep the recipient selected.
@@ -76,7 +81,10 @@ For ordinary texting, skip this section. To use existing Google Messages RCS, op
    Send stays off until the carrier client registers. MR Phone does not resend a failed RCS message by SMS.
 
 This client supports text only. It has no SMS fallback, verified end-to-end encryption or background delivery guarantee.
-The app keeps up to 500 messages in process memory. It stores saved provisioning documents with Android Keystore encryption.
+MR Phone stores RCS message bodies and sender details in an encrypted local database. Event keys include timestamps.
+Its encryption key is separate from the carrier configuration key. Both use Android Keystore.
+Resetting registration keeps history on the phone. History appears again after registration, even if you change SIMs.
+Clearing app data or uninstalling deletes the archive. Server sync does not back up carrier RCS.
 The carrier library uses a temporary file in app-private storage during setup. **Reset** clears the saved configuration.
 
 ## 1. Prepare the server

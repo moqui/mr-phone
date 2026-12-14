@@ -183,7 +183,7 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
         status = caption(READY)
         panel.addView(status, size())
         list = box().apply { gravity = if (chat == null) Gravity.TOP else Gravity.BOTTOM; setPadding(dp(4), 0, dp(4), dp(8)) }
-        scroll = ScrollView(this).apply { isFillViewport = true; addView(list) }
+        scroll = ScrollView(this).apply { isFillViewport = true; addView(list); if (chat != null) followLatest() }
         panel.addView(scroll, size(0, 1f))
         if (chat != null) {
             val input = messageField("Message").apply {
@@ -266,6 +266,5 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
             Bubble(it.optString("text").ifBlank { "Attachment. Open Google Messages to see it." }, it.optBoolean("mine"))
         }
         bubbles(list, items, chatTitle, replyField)
-        scroll.toEnd()
     }
 }

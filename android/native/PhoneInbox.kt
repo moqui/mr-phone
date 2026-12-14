@@ -23,7 +23,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
     private val local = LocalChats(host, { options(it) }, { chatSettings() }, rcs, { openRcs(it) },
         { key, name ->
             localPreview(key, name)
-        }, { previews() })
+        }, { openRcs() })
 
     private fun localPreview(key: String, name: String) {
         local.leave()
@@ -176,9 +176,9 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         else toast("Install or turn on Google Messages first.")
     }
     private fun openRcs(number: String? = null) {
+        val client = rcs ?: return
         local.leave()
         localOpen = false
-        val client = rcs ?: return
         DeviceMessages.observe(null)
         reset()
         linked = false
@@ -195,10 +195,6 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
             }
         }
         if (rcs != null) menu.menu.add("RCS chats").setOnMenuItemClickListener { openRcs(); true }
-        if (localOpen) {
-            menu.menu.add("Google Messages previews").setOnMenuItemClickListener { previews(); true }
-            menu.menu.add("Open Google Messages").setOnMenuItemClickListener { messagesApp(); true }
-        }
         if (!localOpen) menu.menu.add("SMS inbox").setOnMenuItemClickListener { returnToTexts(); true }
         menu.menu.add("Settings").setOnMenuItemClickListener { chatSettings(); true }
         if (!localOpen && DeviceMessages.enabled(this)) menu.menu.add("Turn off phone previews").setOnMenuItemClickListener {
@@ -225,6 +221,14 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         val entries = mutableListOf<Pair<String, () -> Unit>>()
         if (rcs != null) entries.add("RCS chats" to { openRcs() })
         if (localOpen) entries.add("Google Messages previews" to { previews() })
+        entries.add("Message notifications" to {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                !getPreferences(0).getBoolean("askedForAlerts", false)) {
+                getPreferences(0).edit().putBoolean("askedForAlerts", true).apply()
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 29)
+            } else open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        })
         entries.add("Texts on the server" to { syncSettings() })
         entries.add("App permissions" to { settings() })
         entries.add("Open Google Messages" to { messagesApp() })
@@ -277,7 +281,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
         panel.addView(caption("Notification preview. Google Messages chooses RCS or SMS."), size())
         // A short conversation rests on the composer, as in a messaging app; a long one scrolls.
         val list = box().apply { gravity = Gravity.BOTTOM; setPadding(dp(4), 0, dp(4), dp(8)) }
-        val scroll = ScrollView(this).apply { isFillViewport = true; addView(list) }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(list); followLatest() }
         panel.addView(scroll, size(0,1f))
         val status = label("",13,muted).apply { gravity = Gravity.CENTER; setPadding(dp(12),dp(4),dp(12),dp(2)) }
         panel.addView(status,size())
@@ -323,7 +327,6 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
             if (lastUpdate == chat.updated) return@update
             lastUpdate = chat.updated
             bubbles(list, chat.messages.map { Bubble(it.text, it.mine, it.sender, it.time) }, name, input.takeIf { chat.canReply })
-            scroll.toEnd()
         }
         redraw?.invoke()
     }

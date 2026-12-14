@@ -47,7 +47,12 @@ with zipfile.ZipFile(args.apk) as apk:
             for method in re.findall(r"external fun (\w+)", source):
                 if b"Java_org_moqui_mobile_RcsNative_" + method.encode() + b"\0" not in so:
                     raise SystemExit(f"Missing JNI method: {method}")
-            print("RCS classes and JNI exports passed")
+            if b"messagesChanged" not in so or b"(Z)V" not in so:
+                raise SystemExit("Missing native RCS notification callback")
+            for marker in (b"messagesChanged", b"carrier-history.db", b"carrier_rcs"):
+                if not any(marker in data for data in dex):
+                    raise SystemExit(f"Missing RCS alert or storage code: {marker}")
+            print("RCS classes, history, alert callback and JNI exports passed")
     for path in re.findall(r"\(file\) (res/\S+)", resources):
         if path not in files:
             raise SystemExit(f"Missing Android resource: {path}")

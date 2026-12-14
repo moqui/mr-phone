@@ -107,6 +107,26 @@ mod backend {
         pub shared: Arc<Mutex<SharedState>>,
     }
 
+    // Keep the Kotlin singleton, never an Activity. Signal after releasing the message lock.
+    static EVENTS: OnceLock<(jni::JavaVM, jni::objects::GlobalRef)> = OnceLock::new();
+
+    pub fn events(env: &JNIEnv, receiver: &jni::objects::JObject) {
+        if EVENTS.get().is_none() {
+            if let (Ok(vm), Ok(target)) = (env.get_java_vm(), env.new_global_ref(receiver)) {
+                let _ = EVENTS.set((vm, target));
+            }
+        }
+    }
+
+    fn changed(incoming: bool) {
+        let Some((vm, target)) = EVENTS.get() else { return };
+        let Ok(mut env) = vm.attach_current_thread() else { return };
+        let args = [jni::objects::JValue::Bool(u8::from(incoming))];
+        if env.call_method(target.as_obj(), "messagesChanged", "(Z)V", &args).is_err() {
+            let _ = env.exception_clear();
+        }
+    }
+
     static HOLDER: OnceLock<Mutex<EngineHolder>> = OnceLock::new();
 
     fn holder() -> Result<&'static Mutex<EngineHolder>, String> {
@@ -293,10 +313,13 @@ mod backend {
                     false,
                     "received".to_string(),
                 );
+                drop(st);
+                changed(true);
             },
             move |_conf, _sdp, _receiver| {},
         );
 
+        shared.lock().unwrap().registration = "connecting".to_string();
         engine.configure(ims_xml.to_string(), rcs_xml.to_string());
         engine.connect(Arc::clone(&rt));
         h.engine = Some(engine);
@@ -304,7 +327,6 @@ mod backend {
         let mut st = shared.lock().unwrap();
         st.ims_config = ims_xml.to_string();
         st.rcs_config = rcs_xml.to_string();
-        st.registration = "connecting".to_string();
         st.last_error.clear();
         st.status()
     }
@@ -359,6 +381,8 @@ mod backend {
                         item.status = format!("failed:{code} {reason}");
                     }
                 }
+                drop(st);
+                changed(false);
             },
             &h.rt,
         );
@@ -485,9 +509,11 @@ pub extern "system" fn Java_org_moqui_mobile_RcsNative_nativeAvailable(
 #[no_mangle]
 pub extern "system" fn Java_org_moqui_mobile_RcsNative_nativeInit(
     mut env: JNIEnv,
-    _cls: JClass,
+    _receiver: jni::objects::JObject,
     fs_root_dir: JString,
 ) -> jstring {
+    #[cfg(feature = "rcs")]
+    backend::events(&env, &_receiver);
     let root = get_str(&mut env, fs_root_dir);
     let st = backend::init(&root);
     to_jstring(&env, &json_string(&st))

@@ -27,6 +27,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.doOnPreDraw
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -258,16 +259,21 @@ fun PhoneHomeActivity.topBar(title: String, vararg actions: View, lead: View? = 
         minimumHeight = dp(64)
     }
 
-/** Conversation title bar: back at the start, the avatar and name centered, then the actions. */
-fun PhoneHomeActivity.threadBar(name: String, back: () -> Unit, vararg actions: View): View {
-    val who = box(false).apply {
-        gravity = Gravity.CENTER
-        addView(avatar(name).apply { textSize = 14f }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(10) })
-        addView(barTitle(name, 17).apply { setPadding(0, 0, 0, 0) }, LinearLayout.LayoutParams(-2, -2))
-    }
-    return CenterBar(this, slot(arrayOf(icon("Back", "Back to chats") { back() })), who, slot(actions)).apply {
-        minimumHeight = dp(60)
-    }
+/** Give the contact all space between Back and the actions, including on small screens. */
+fun PhoneHomeActivity.threadBar(name: String, back: () -> Unit, vararg actions: View): View = box(false).apply {
+    minimumHeight = dp(56)
+    addView(icon("Back", "Back to chats") { back() }, iconSize())
+    addView(avatar(name).apply { textSize = 16f }, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+        marginStart = dp(4)
+        marginEnd = dp(10)
+    })
+    addView(barTitle(name, 18).apply {
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        setPaddingRelative(0, 0, dp(4), 0)
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        tooltipText = name
+    }, flex())
+    addView(slot(actions), LinearLayout.LayoutParams(-2, -2))
 }
 
 fun PhoneHomeActivity.nav(name: String, active: Boolean, action: () -> Unit) = box().apply {
@@ -558,5 +564,36 @@ fun PhoneHomeActivity.caption(text: String) = label(text, 12, muted).apply {
     setPadding(dp(16), dp(2), dp(16), dp(6))
 }
 
-/** Show the newest message. Scrolls without moving focus, so the composer keeps the keyboard. */
-fun ScrollView.toEnd() { post { scrollTo(0, getChildAt(0)?.height ?: 0) } }
+/** Pin a conversation to its newest bubble until the reader scrolls up into history.
+ * Attach after addView. The viewport and its child resize independently for the IME and media.
+ */
+fun ScrollView.followLatest() {
+    val messages = getChildAt(0) ?: return
+    val slack = (24 * resources.displayMetrics.density).toInt()
+    var following = true
+    var scheduled = false
+    fun update() {
+        if (scheduled || !following) return
+        scheduled = true
+        doOnPreDraw {
+            scheduled = false
+            if (following) scrollTo(0, messages.bottom)
+        }
+    }
+    setOnScrollChangeListener { _, _, y, _, _ ->
+        // A resize can clamp the previous offset before the new viewport is ready.
+        if (!isInLayout) following = messages.bottom - (height - paddingBottom) - y <= slack
+    }
+    val resize = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        if (bottom - top != oldBottom - oldTop) update()
+    }
+    addOnLayoutChangeListener(resize)
+    messages.addOnLayoutChangeListener(resize)
+    update()
+}
+
+/** Scroll after measurement, without moving focus from the composer. */
+fun ScrollView.toEnd() {
+    doOnPreDraw { getChildAt(0)?.let { child -> scrollTo(0, child.bottom) } }
+    invalidate()
+}

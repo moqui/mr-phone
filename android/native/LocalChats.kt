@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
 class LocalChats(private val host: PhoneHomeActivity, private val options: (View) -> Unit,
                  private val chatSettings: () -> Unit, private val rcs: RcsInbox?,
                  private val carrier: (String) -> Unit, private val preview: (String, String) -> Unit,
-                 private val connectPreviews: () -> Unit) {
+                 private val setupRcs: () -> Unit) {
     private data class Person(val name: String, val number: String)
     private data class Row(val id: Long, val number: String, val text: String, val time: Long, val type: Int,
                            val members: List<String> = emptyList(), val sender: String = number, val parts: List<ChatPart> = emptyList())
@@ -41,6 +41,11 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
     private var observing = false
     @Volatile private var generation = 0
     private val mediaWorker = Executors.newSingleThreadExecutor()
+    private var useSim = false
+    private var routeUpdate: (() -> Unit)? = null
+    private fun carrierNumber(chat: ChatPreview): String? =
+        chat.peer?.takeIf { it.startsWith("tel:") }?.removePrefix("tel:")?.let { number(it) }
+
     private var carrierChats = emptyList<ChatPreview>()
     private var shown = emptyList<Row>()
     private var loading = true
@@ -93,6 +98,8 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         panel = container
         selectedRow = null
         peer = number
+        useSim = false
+        shown = emptyList()
         picking = false
         query = ""
         category = "All"
@@ -115,6 +122,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
     fun leave() {
         pause()
         renderRows = null
+        routeUpdate = null
         selectedRow = null
         peer = null
         picking = false
@@ -158,14 +166,16 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 welcome(panel, "Chats", "Your messages", "Read texts from this phone. Your default messaging app stays the same.",
                     primary(if (blocked) "Allow SMS in Settings" else "Show messages") {
                         if (blocked) settings() else ask()
-                    }, button("Google Messages previews") { connectPreviews() })
+                    }, if (rcs == null) null else button("Set up RCS") { setupRcs() })
             }
             return
         }
         if (!canRead) {
             generation++
-            peer = null
-            picking = false
+            if (rcs?.linked != true) {
+                peer = null
+                picking = false
+            }
             selectedRow = null
             threads = emptyList()
             shown = emptyList()
@@ -173,7 +183,13 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
             loading = false
             renderRows = null
         }
-        if (rcs?.linked == true) rcs.watch({ carrierChats = it; redrawInbox() }, carrier)
+        if (rcs?.linked == true) rcs.watch({ chats ->
+            carrierChats = chats
+            if (visible && peer != null) {
+                routeUpdate?.invoke()
+                renderRows?.invoke(shown)
+            } else redrawInbox()
+        }, carrier)
         else carrierChats = emptyList()
         if (DeviceMessages.enabled(host)) DeviceMessages.observe { redrawInbox() }
         if (canRead && !observing) {
@@ -185,6 +201,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         load()
     }
     private fun render() {
+        routeUpdate = null
         panel.removeAllViews()
         val target = peer
         if (target == null) inbox() else thread(target)
@@ -343,14 +360,17 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         fun openThread(raw: String, row: Row? = null) {
             selectedRow = row ?: threads.firstOrNull { key(it.number) == key(raw) }
             peer = raw
+            useSim = false
+            shown = emptyList()
             picking = false
             limit = 100
             query = ""
             category = "All"
             render()
+            renderRows?.invoke(shown)
             load()
         }
-        if (!picking && allowed(Manifest.permission.READ_SMS)) {
+        if (!picking && (allowed(Manifest.permission.READ_SMS) || rcs?.linked == true)) {
             val start = primary("Start chat") {
                 picking = true
                 query = ""
@@ -385,7 +405,8 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 for (chat in carrierChats) {
                     val match = chat.history.lastOrNull { matchesMedia(category, q, it, emptyList()) }
                     if (match != null || (category == "All" && chat.title.contains(q, true)))
-                        chats.add(chat.copy(text = if (match != null) "RCS · " + ReactionText.preview(match) else chat.text))
+                        chats.add(chat.copy(text = if (match != null) "RCS · " + ReactionText.preview(match) else chat.text,
+                            open = { carrierNumber(chat)?.let { openThread(it) } ?: chat.open() }))
                 }
                 if (DeviceMessages.enabled(host) && DeviceMessages.granted(host)) {
                     DeviceMessages.chats().filter { it.identified }.forEach { chat ->
@@ -404,9 +425,12 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                     !(category == "All" && title.contains(q, true))) continue
                 val prefix = when (row.type) { 1 -> ""; 5 -> "Failed · "; else -> "You: " }
                 val route = if (row.members.isEmpty()) "SMS" else "MMS"
-                chats.add(ChatPreview(title, "$route · " + prefix + ReactionText.preview(row.text), row.time, parts = row.parts) { openThread(row.number, row) })
+                chats.add(ChatPreview(title, "$route · " + prefix + ReactionText.preview(row.text), row.time, parts = row.parts, peer = if (number(row.number) != null) "tel:" + row.number else null) { openThread(row.number, row) })
             }
+            val displayed = mutableSetOf<String>()
             for (chat in chats.sortedByDescending { it.time }) {
+                val phone = carrierNumber(chat)
+                if (phone != null && q.isEmpty() && category == "All" && !displayed.add(key(phone))) continue
                 val time = DateUtils.formatDateTime(this, chat.time, if (DateUtils.isToday(chat.time))
                     DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
                 list.addView(chatRow(chat.title, chat.text, time, chat.open), size())
@@ -427,11 +451,11 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                     picking -> "Enter a phone number"
                     loading -> "Loading messages…"
                     q.isNotEmpty() || category != "All" -> "No matches"
-                    else -> "No messages found on this phone. Older Google Messages RCS chats stay in Google Messages."
+                    else -> "No messages on this phone yet."
                 }), size())
                 if (!picking && !loading && q.isEmpty() && category == "All") {
                     list.addView(button("Refresh messages") { load() }, size())
-                    list.addView(button("Google Messages previews") { connectPreviews() }, size())
+                    if (rcs != null) list.addView(button(if (rcs.linked) "RCS chats" else "Set up RCS") { setupRcs() }, size())
                     list.addView(button("Settings") { chatSettings() }, size())
                 }
             }
@@ -454,55 +478,86 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         val selected = selectedRow
         val title = selected?.let { title(it) } ?: name(raw)
         val mms = selected?.takeIf { it.members.isNotEmpty() }
-        val route = if (mms == null) "SMS" else "MMS"
-        val input = messageField("Text message · $route")
+        val direct = rcs?.linked == true && address != null && address.count { it.isDigit() } >= 7
+        val useRcs = direct && !useSim
+        val simRoute = if (mms == null) "SMS" else "MMS"
+        val route = if (useRcs) "RCS" else simRoute
+        val input = messageField(if (useRcs) "RCS message" else "Text message · $route")
         val actions = when {
             address == null -> emptyArray<View>()
-            rcs?.linked == true -> arrayOf<View>(button("RCS") { carrier(address) })
+            direct -> arrayOf<View>(icon("More", "Conversation options") {}.apply {
+                setOnClickListener { anchor ->
+                    val menu = PopupMenu(host, anchor)
+                    menu.menu.add("Conversation details").setOnMenuItemClickListener {
+                        dialog(android.app.AlertDialog.Builder(host).setTitle(title)
+                            .setMessage("$address\n$route").setPositiveButton("Done", null))
+                        true
+                    }
+                    if (allowed(Manifest.permission.READ_SMS)) {
+                        menu.menu.add(if (useRcs) "Use $simRoute" else "Use RCS").setOnMenuItemClickListener {
+                            if (input.isEnabled) {
+                                useSim = !useSim
+                                render()
+                                renderRows?.invoke(shown)
+                            }
+                            true
+                        }
+                    }
+                    menu.menu.add("RCS connection").setOnMenuItemClickListener { setupRcs(); true }
+                    menu.show()
+                }
+            })
             else -> arrayOf<View>(icon("More", "Conversation options") {}.apply {
                 setOnClickListener { anchor ->
                     val menu = PopupMenu(host, anchor)
+                    menu.menu.add("Conversation details").setOnMenuItemClickListener {
+                        dialog(android.app.AlertDialog.Builder(host).setTitle(title)
+                            .setMessage("$address\n$route").setPositiveButton("Done", null))
+                        true
+                    }
                     if (rcs != null) menu.menu.add("Set up carrier RCS").setOnMenuItemClickListener {
                         carrier(address)
                         true
-                    }
-                    val target = Telephony.Sms.getDefaultSmsPackage(host)
-                    if (target != null && target != packageName) {
-                        val label = if (target == "com.google.android.apps.messaging") "Open in Google Messages" else "Open in messaging app"
-                        menu.menu.add(label).setOnMenuItemClickListener {
-                            open(android.content.Intent(android.content.Intent.ACTION_SENDTO,
-                                android.net.Uri.fromParts("smsto", address, null)).setPackage(target))
-                            true
-                        }
                     }
                     menu.menu.add("Settings").setOnMenuItemClickListener { chatSettings(); true }
                     menu.show()
                 }
             })
         }
-        panel.addView(threadBar(title, { back() }, *actions), size())
-        panel.addView(caption(if (mms != null && mms.members.size > 1) mms.members.joinToString(", ") + " · MMS" else if (title == raw) route else "$raw · $route"), size())
+        val header = if (address == null) actions else arrayOf(icon("Calls", "Call $title") { call(address) }, *actions)
+        panel.addView(threadBar(title, { back() }, *header), size())
+        if (mms != null && mms.members.size > 1)
+            panel.addView(caption(mms.members.joinToString(", ") + " · MMS"), size())
         val list = box()
-        val scroll = ScrollView(this).apply { isFillViewport = true; list.gravity = Gravity.BOTTOM; addView(list) }
+        val scroll = ScrollView(this).apply { isFillViewport = true; list.gravity = Gravity.BOTTOM; addView(list); followLatest() }
         panel.addView(scroll, size(0,1f))
         val status = caption("").apply { visibility = View.GONE }
         panel.addView(status, size())
         var first = true
+        var newest = 0L
         renderRows = { rows ->
             val bottom = scroll.scrollY + scroll.height >= list.height - dp(64)
             val old = list.height
             val y = scroll.scrollY
             list.removeAllViews()
-            bubbles(list, rows.asReversed().map {
+            val carrierRows = if (!direct) emptyList() else carrierChats.filter {
+                carrierNumber(it)?.let { n -> key(n) == key(raw) } == true
+            }.flatMap { it.messages }
+            val simRows = rows.asReversed().map {
                 Bubble(it.text, it.type != 1, name(it.sender), it.time, when (it.type) { 5 -> "Failed"; 4,6 -> "Sending…"; else -> "" }, parts = it.parts)
-            }, title, input, route)
-            if (rows.isEmpty()) list.addView(caption(when {
+            }
+            val timeline = (simRows + carrierRows).sortedBy { it.time }
+            bubbles(list, timeline.takeLast(limit), title, input, route)
+            if (timeline.isEmpty()) list.addView(caption(when {
                 problem.isNotEmpty() -> "Could not read $problem. Check app permissions."
                 loading -> "Loading messages…"
-                else -> "No SMS or MMS here. Check Google Messages for past RCS chats."
+                else -> "Start the conversation."
             }), size())
-            if (rows.size == limit) list.addView(button("Earlier messages") { limit += 100; load() }, 0, size())
-            if (first || bottom) scroll.toEnd() else scroll.post { scroll.scrollTo(0, y + list.height - old) }
+            if (rows.size == limit || timeline.size > limit) list.addView(button("Earlier messages") { limit += 100; renderRows?.invoke(shown); load() }, 0, size())
+            val last = timeline.lastOrNull()?.time ?: 0L
+            if (first || bottom || last > newest) scroll.toEnd()
+            else if (rows.size >= limit) scroll.post { scroll.scrollTo(0, y + list.height - old) }
+            newest = last
             first = false
         }
         if (address == null && mms == null) {
@@ -510,11 +565,40 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
             status.text = "This sender cannot receive replies."
             return@with
         }
+        input.setOnFocusChangeListener { _, focused -> if (focused) scroll.toEnd() }
         val send = sendButton {}
         send.contentDescription = "Send $route"
-        input.doAfterTextChanged { drafts[raw] = it.toString(); send.ready(!it.isNullOrBlank()) }
-        input.setText(drafts[raw].orEmpty())
+        val draftKey = "$route/$raw"
+        fun updateSend() {
+            send.ready(input.isEnabled && input.text.isNotBlank() && (!useRcs || rcs?.registered == true))
+        }
+        input.doAfterTextChanged { drafts[draftKey] = it.toString(); updateSend() }
+        input.setText(drafts[draftKey].orEmpty())
+        if (useRcs) {
+            routeUpdate = {
+                updateSend()
+                if (input.isEnabled) {
+                    status.visibility = if (rcs?.registered == true) View.GONE else View.VISIBLE
+                    status.text = "RCS offline · Check connection"
+                    status.setOnClickListener { setupRcs() }
+                }
+            }
+            routeUpdate?.invoke()
+        }
         send.setOnClickListener {
+            if (useRcs) {
+                val body = input.text.toString()
+                if (rcs?.registered != true || address == null || body.isBlank() || !input.isEnabled) return@setOnClickListener
+                input.isEnabled = false
+                updateSend()
+                rcs.sendText(address, body) { accepted ->
+                    input.isEnabled = true
+                    if (accepted && drafts[draftKey] == body) input.text.clear()
+                    if (!accepted) toast("RCS send failed. Your draft is saved.")
+                    updateSend()
+                }
+                return@setOnClickListener
+            }
             if (!allowed(Manifest.permission.SEND_SMS)) {
                 requestPermissions(arrayOf(Manifest.permission.SEND_SMS), 73)
                 toast("After granting permission, tap Send again.")
@@ -551,7 +635,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 runOnUiThread {
                     input.isEnabled = true
                     if (sent) {
-                        if (drafts[raw] == text) drafts.remove(raw)
+                        if (drafts[draftKey] == text) drafts.remove(draftKey)
                         input.text.clear()
                         status.visibility = View.GONE
                         if (visible) load()

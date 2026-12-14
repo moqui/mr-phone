@@ -12,7 +12,9 @@ The app opens on **Chats**. The tabs run left to right in this order.
   Tap search to filter photos, videos, audio, files and links. Open an attachment with an Android viewer.
   Use **Start chat** or select **Send message** from a contact. The SMS composer sends through your default SMS SIM.
   Hold a message to react, reply or copy. Reactions use quoted text so other clients can read them.
-  Chats also lists active Google Messages previews when enabled and messages from the connected experimental carrier RCS client.
+  After carrier setup, eligible phone numbers use direct RCS first. Choose SMS explicitly to switch.
+  RCS history stays encrypted on the phone. Chats, search, contacts and SIM calling work without a server account.
+  Google Messages notification previews are optional.
   Google Messages RCS history is private to that app.
   For an optional server copy of SIM SMS and MMS, see [server sync](SETUP.md#texts-on-the-server).
   Changing the default SMS app can turn off Google Messages RCS.

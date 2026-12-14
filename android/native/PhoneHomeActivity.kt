@@ -152,6 +152,13 @@ class PhoneHomeActivity : ComponentActivity() {
             if (tab != HOME) show(HOME) else moveTaskToBack(true)
         }
     }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == "org.moqui.phone.SHOW_CHATS") {
+            if (tab == "Chats") messages.leave()
+            show("Chats")
+        }
+    }
     override fun onSaveInstanceState(out: Bundle) {
         out.putString("tab", tab)
         out.putString("digits", digits)
@@ -383,7 +390,7 @@ class PhoneHomeActivity : ComponentActivity() {
         show("Chats")
         messages.compose(number)
     }
-    private fun call(raw: String) {
+    internal fun call(raw: String) {
         val number = PhoneNumberUtils.stripSeparators(raw)
         if (number.isBlank()) { toast("Enter a number."); return }
         if (!number.matches(Regex("[+0-9*#,;]+"))) { toast("Check the number."); return }
