@@ -157,6 +157,7 @@ class LinkedMessages(private val host: PhoneHomeActivity, private val toPhone: (
         val menu = PopupMenu(this, anchor)
         menu.menu.add("Setup guide").setOnMenuItemClickListener { guide(); true }
         if (companion.linked) menu.menu.add("Unlink desktop").setOnMenuItemClickListener { unlink(); true }
+        IssueReport.add(host, menu)
         menu.show()
     }
     fun show(container: LinearLayout): Unit = with(host) {

@@ -360,6 +360,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         menu.menu.add("Reconnect").setOnMenuItemClickListener { reconnect(); true }
         menu.menu.add("Refresh").setOnMenuItemClickListener { refreshState(); true }
         menu.menu.add("Reset carrier RCS").setOnMenuItemClickListener { resetDialog(); true }
+        IssueReport.add(host, menu)
         menu.show()
     }
 
@@ -403,6 +404,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
             menu.menu.add("Try automatic setup").setOnMenuItemClickListener { connectSim(); true }
             menu.menu.add("Advanced settings").setOnMenuItemClickListener { autoConfigDialog(); true }
         }
+        IssueReport.add(host, menu)
         menu.show()
     }
 

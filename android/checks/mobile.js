@@ -8,6 +8,10 @@ async function run(mode) {
   const els = {},
     events = {},
     requests = []
+  const hold = mode.startsWith("saved")
+  let release, painted
+  const live = new Promise(resolve => { release = resolve })
+  const preview = new Promise(resolve => { painted = resolve })
   function el() {
     return {
       children: [],
@@ -22,6 +26,7 @@ async function run(mode) {
       },
       append(...a) {
         this.children.push(...a)
+        if (this === els.ol) painted()
       },
       replaceChildren() {
         this.children = []
@@ -36,7 +41,9 @@ async function run(mode) {
   function get(s) {
     return (els[s] ??= el())
   }
+  const reports = []
   const win = {
+    moquiIssueReport: {postMessage: (...args) => reports.push(args)},
     moquiDesktop: {
       contactNames: async () => ({ "+15551234": "Zoe" }),
       sim: {
@@ -57,10 +64,11 @@ async function run(mode) {
       events[k] = f
     },
   }
+  const callView = mode === "calls" || mode === "savedCallsRefused"
   const loc = {
-    pathname: ["texts", "calls"].includes(mode) ? "/phone" : "/contacts",
+    pathname: mode === "texts" || callView ? "/phone" : "/contacts",
     hash: mode === "texts" ? "#sms" : mode === "calls" ? "#missed" : "",
-    search: mode === "calls" ? "?tab=calls" : "",
+    search: callView ? "?tab=calls" : "",
   }
   const doc = { querySelector: get, querySelectorAll: () => [], createElement: el, addEventListener() {} }
   class Params {
@@ -88,15 +96,21 @@ async function run(mode) {
       },
       openInShell: async (path) => opened.push(path),
     }
+  win.moquiDesktop.savedReads = hold
   loc.assign = (url) => opened.push(url)
   const fetch = async (url, options) => {
     requests.push({ url, options })
+    if (hold && !options.headers?.["X-Moqui-Saved"]) {
+      await live
+      if (mode.endsWith("Refused")) return {ok: false, status: 403}
+      if (mode === "savedDown") throw Error("Offline")
+    }
     return {
       ok: mode !== "denied" || url !== "/phone/draft",
       json: async () => ({
         lines: [{ number: "+15551111", label: "JMP" }],
         room: "my/example",
-        calls: [],
+        calls: [{otherNames:["Zoe"], otherNumberList:["+15551234"], startedDate:123456, outcome:"missed"}],
         rows: [{ name: "Zoe", phone: "+1 555 1234", partyId: "one" }],
         last: 0,
       }),
@@ -112,7 +126,21 @@ async function run(mode) {
     "fetch",
     source,
   )(doc, win, {}, loc, Params, Controller, fetch)
-  await events.pageshow()
+  get("#issueReport").onclick()
+  if (JSON.stringify(reports) !== '[["open"]]' || !get("#extras").hidden) throw Error("Invalid report payload")
+  const openedPage = events.pageshow()
+  if (hold) {
+    await preview
+    if (get("ol").children.length !== 1 || requests.length !== 2 || requests[0].options.headers["X-Moqui-Saved"] !== "1")
+      throw Error("Did not show a saved row with live fetch blocked")
+    release()
+    await openedPage
+    if (get("ol").children.length !== (mode.endsWith("Refused") ? 0 : 1)) throw Error("Wrong rows after refresh")
+    if (mode === "savedDown" && !get('[role="status"]').textContent.includes("Offline")) throw Error("No offline status")
+    print(mode + " passed")
+    return
+  }
+  await openedPage
   if (mode === "keypad") {
     await get("#keypad").onclick({preventDefault() {}})
     if (opened.length !== 1 || opened[0] !== "/qapps/BasicComms/Calls/Dialer" || external.length)
@@ -167,7 +195,7 @@ async function run(mode) {
 }
 const loop = new imports.gi.GLib.MainLoop(null, false)
 let failed = false
-Promise.all(["keypad", "texts", "calls", "contacts", "default", "malformed", "unavailable", "jmp", "denied"].map(run))
+Promise.all(["keypad", "savedLive", "savedRefused", "savedCallsRefused", "savedDown", "texts", "calls", "contacts", "default", "malformed", "unavailable", "jmp", "denied"].map(run))
   .catch((e) => {
     printerr(e, e.stack)
     failed = true

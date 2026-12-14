@@ -8,7 +8,7 @@
     <title>MR Phone</title>
     <link rel="icon" href="/mr-phone/phone.svg">
     <link rel="stylesheet" href="/mr-phone/mobile.css?v=105">
-    <script src="/mr-phone/mobile.js?v=105" defer></script>
+    <script src="/mr-phone/mobile.js?v=107" defer></script>
 </head>
 <body>
 <main>
@@ -46,6 +46,7 @@
         </form>
         <nav id="folders" aria-label="Filters" hidden></nav>
         <div id="extras" hidden>
+            <button id="issueReport" type="button" hidden>Report an issue</button>
             <a id="options" href="/qapps/phone/Settings">Settings</a>
             <a id="deviceChats" href="/qapps/phone/Chat" hidden>Device chats</a>
         </div>

@@ -52,6 +52,10 @@ fi
 
 export MOQUI_ANDROID_APP_ID=org.moqui.phone MOQUI_ANDROID_APP_LABEL="MR Phone"
 export MOQUI_ANDROID_PUSH_KINDS=call,chat,contacts,notice,sim
+export MOQUI_SAVED_QUERY_KEYS='view folder pageIndex beforeDate' MOQUI_SAVED_EMPTY_KEYS='searchText'
+export MOQUI_SAVED_PAGES='/phone /contacts /phone?tab=calls'
+export MOQUI_SAVED_ASSETS='/mr-phone/mobile.css /mr-phone/mobile.js /mr-phone/phone.svg'
+export MOQUI_SAVED_READS='/phone/rows /contacts/rows'
 export MOQUI_CLIENT_CONF="$directory/phone.xml"
 if [[ -z "${MOQUI_ANDROID_RES:-}" ]]; then
     export MOQUI_ANDROID_RES="$PWD/target/android-launcher/phone"

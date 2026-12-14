@@ -226,6 +226,7 @@ class PhoneInbox(private val host: PhoneHomeActivity) {
             if (DeviceMessages.granted(this)) access()
             true
         }
+        IssueReport.add(host, menu)
         menu.show()
     }
     private fun syncSettings(): Unit = with(host) {

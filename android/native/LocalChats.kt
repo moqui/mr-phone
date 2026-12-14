@@ -388,12 +388,14 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         val term = if (!picking && target == null) query.trim() else ""
         val filterKind = if (target == null && !picking) category else "All"
         val searching = filterKind != "All" || term.isNotEmpty()
+        val firstPage = target == null && !searching && threads.isEmpty() && !picking
         var sms: List<Row>? = null
         var media: List<Row>? = null
+        var smsComplete = false
         val failures = mutableListOf<String>()
         fun display() {
             if (!visible || generation != ticket) return
-            loading = sms == null || media == null
+            loading = !smsComplete || media == null
             problem = failures.joinToString(" and ")
             // Keep the slower source visible during a refresh of the same conversation.
             val texts = sms ?: if (target != null) shown.filter { it.record.startsWith("s:") } else emptyList()
@@ -434,11 +436,16 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                         if (filterKind == "Links" && !matchesMedia("Links", "", c.getString(2).orEmpty(), emptyList())) continue
                         if (target == null && !searching && !seen.add(key(raw))) continue
                         rows.add(Row(c.getLong(0), raw, c.getString(2).orEmpty(), c.getLong(3), c.getInt(4), record = record, unread = c.getInt(4) == 1 && c.getInt(6) == 0))
+                        if (firstPage && rows.size == 12) {
+                            val first = rows.toList()
+                            main.post { sms = first; display() }
+                        }
                     }
                 } ?: error("SMS provider unavailable")
                 rows
             }
             main.post {
+                smsComplete = true
                 sms = result.getOrElse { failures.add("SMS"); emptyList() }
                 display()
             }
@@ -646,6 +653,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                         }
                     }
                     menu.menu.add("RCS connection").setOnMenuItemClickListener { setupRcs(); true }
+                    IssueReport.add(host, menu)
                     menu.show()
                 }
             })
@@ -662,6 +670,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                         true
                     }
                     menu.menu.add("Settings").setOnMenuItemClickListener { chatSettings(); true }
+                    IssueReport.add(host, menu)
                     menu.show()
                 }
             })

@@ -89,7 +89,7 @@ class PhoneHomeActivity : ComponentActivity() {
         setTextColor(accent)
         background = RippleDrawable(ColorStateList.valueOf((accent and 0x00ffffff) or 0x26000000), pill(soft), null)
         setPadding(dp(16),dp(6),dp(16),dp(6))
-        setOnClickListener { action() }
+        setOnClickListener { IssueReport.trace("A10"); action() }
     }
     fun field(hintText: String) = EditText(this).apply {
         hint = hintText
