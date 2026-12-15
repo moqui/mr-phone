@@ -1516,7 +1516,7 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
          when (intent.action) {
              DECLINE -> SimCallStore.decline(null)
 -            END -> SimCallStore.end()
-+            END -> SimCallStore.end(token)
++            END -> SimCallStore.end(token, "Notification")
          }
      }
 
@@ -1563,7 +1563,7 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
          if (controls.reply) add(button(getString(R.string.simdialer_reply), Color.rgb(44, 54, 70)) { reply() })
          if (controls.answer) add(button(getString(R.string.simdialer_answer), green) { SimCallStore.answer() })
 -        if (controls.end) add(button(getString(R.string.simdialer_end), red) { SimCallStore.end() })
-+        if (controls.end) add(button(getString(R.string.simdialer_end), red) { SimCallStore.end(token) })
++        if (controls.end) add(button(getString(R.string.simdialer_end), red) { SimCallStore.end(token, "Call screen") })
          return row
      }
 
@@ -1615,12 +1615,12 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
      /** The application context, from the first call (for the emergency window's record). */
      private var app: Context? = null
 +    private val tokens = HashMap<Call, String>()
-+    private val requested = HashSet<Call>()
++    private val requested = HashMap<Call, String>()
 +    fun token(call: Call): String = tokens.getValue(call)
      private val callbacks = HashMap<Call, Call.Callback>()
      private val listeners = LinkedHashSet<() -> Unit>()
      private val names = HashMap<String, String>()
-@@ -222,6 +225,7 @@
+@@ -222,12 +225,13 @@
      fun added(context: Context, call: Call) {
          val app = context.applicationContext
          this.app = app
@@ -1628,43 +1628,90 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
          calls.add(call)
          // an emergency call made (here, or by the phone's own dialer): the window of its callback begins
          if (!SimCallRules.ringing(state(call)) && emergency(app, call)) SimCalls.noteEmergency(app)
-@@ -249,6 +253,21 @@
+         val callback = object : Call.Callback() {
+-            override fun onStateChanged(call: Call, state: Int) = changed(app)
+-            override fun onDetailsChanged(call: Call, details: Call.Details) = changed(app)
++            override fun onStateChanged(call: Call, state: Int) { record(app, call); changed(app) }
++            override fun onDetailsChanged(call: Call, details: Call.Details) { record(app, call); changed(app) }
+             override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: List<Call>) = changed(app)
+             // Merge: the calls merged become the conference's parts, and a part left alone a call again
+             override fun onParentChanged(call: Call, parent: Call?) = changed(app)
+@@ -244,11 +248,59 @@
+             SimHandoff.added(app, call, number(call), ringing, emergencyCallback(call) || emergency(app, call))
+         } catch (_: Exception) { log("Call handoff unavailable") }
+         changed(app)
++        record(app, call)
+         if (!ringing) SimCallActivity.open(app, false)
++    }
++
++    // Write at connection as well as disconnect. A process exit can prevent the removal callback.
++    private fun record(context: Context, call: Call, removed: Boolean = false) {
++        if (call !in tokens || call.parent != null) return
++        runCatching {
++            val details = call.details ?: return
++            val start = details.connectTimeMillis
++            val state = state(call)
++            val ended = state == Call.STATE_DISCONNECTED
++            if (start <= 0L || (!ended && state != Call.STATE_ACTIVE && state != Call.STATE_HOLDING && !removed)) return
++            if (emergency(context, call)) return
++            val prefs = context.getSharedPreferences("last-call-end", Context.MODE_PRIVATE)
++            val rows = org.json.JSONArray(prefs.getString("history", null) ?: "[]")
++            // Preserve the previous version's last result across the upgrade.
++            if (prefs.contains("end")) rows.put(org.json.JSONObject()
++                .put("start", prefs.getLong("start", 0)).put("end", prefs.getLong("end", 0))
++                .put("cause", prefs.getInt("cause", 0))
++                .put("action", if (prefs.getBoolean("requested", false)) "End" else ""))
++            val keep = org.json.JSONArray()
++            var row = org.json.JSONObject().put("start", start)
++            for (i in 0 until rows.length()) {
++                val entry = rows.getJSONObject(i)
++                if (entry.optLong("start") == start) row = entry
++                else if (keep.length() < 7) keep.put(entry)
++            }
++            if (!ended && !removed && row.has("end")) return
++            val before = row.toString()
++            if (!ended && !removed) {
++                val wifi = details.hasProperty(Call.Details.PROPERTY_WIFI)
++                if (row.has("wifi") && row.optBoolean("wifi") != wifi) row.put("switch", System.currentTimeMillis())
++                row.put("wifi", wifi)
++            }
++            if (!row.has("pid")) row.put("pid", android.os.Process.myPid())
++            requested[call]?.let { row.put("action", it) }
++            if (ended || removed) {
++                if (!row.has("end")) row.put("end", System.currentTimeMillis())
++                details.disconnectCause?.code?.let { if (it != 0 || !row.has("cause")) row.put("cause", it) }
++            }
++            if (row.toString() == before) return
++            val next = org.json.JSONArray().put(row)
++            for (i in 0 until keep.length()) next.put(keep.get(i))
++            prefs.edit().clear().putString("history", next.toString()).apply()
++        }.onFailure { log("Call end details unavailable") }
+     }
 
      fun removed(context: Context, call: Call) {
          val app = context.applicationContext
++        record(app, call, true)
 +        tokens.remove(call)
-+        val local = requested.remove(call)
-+        // Keep only the latest completed call. No phone number, contact, reason string or audio.
-+        runCatching {
-+            val details = call.details
-+            val start = details.connectTimeMillis
-+            if (start > 0 && state(call) == Call.STATE_DISCONNECTED && call.parent == null && !emergency(app, call)) {
-+                val now = System.currentTimeMillis()
-+                app.getSharedPreferences("last-call-end", Context.MODE_PRIVATE).edit()
-+                    .putLong("end", now).putLong("start", start)
-+                    .putBoolean("requested", local)
-+                    .putInt("cause", details.disconnectCause?.code ?: android.telecom.DisconnectCause.UNKNOWN)
-+                    .apply()
-+            }
-+        }.onFailure { log("Call end details unavailable") }
++        requested.remove(call)
          callbacks.remove(call)?.let { call.unregisterCallback(it) }
          calls.remove(call)
          SimHandoff.removed(app, call)
-@@ -310,9 +329,11 @@
+@@ -310,9 +362,12 @@
      }
 
      /** End the call shown: a conference whole, with all its parts. */
 -    fun end() {
-+    fun end(expected: String?) {
++    fun end(expected: String?, source: String) {
          val call = current() ?: return
 -        if (SimCallRules.ringing(state(call))) decline(null) else call.disconnect()
 +        if (!SimCallRules.acceptsEnd(expected, tokens[call], state(call))) return
-+        requested.add(call)
++        requested[call] = source
++        app?.let { record(it, call) }
 +        call.disconnect()
      }
 
      fun log(message: String) = Log.i(TAG, message)
-@@ -356,8 +377,9 @@
+@@ -356,8 +411,9 @@
          PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
      )
 
@@ -1676,7 +1723,7 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
          PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
      )
 
-@@ -400,7 +422,7 @@
+@@ -400,7 +456,7 @@
                  ring.setContentTitle(who).setContentText(context.getString(R.string.simdialer_emergency_callback))
                      .addAction(0, context.getString(R.string.simdialer_answer), activity(context, 2, true))
              } else {
@@ -1685,7 +1732,7 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
              }
          } else {
              val connect = call.details?.connectTimeMillis ?: 0L
-@@ -414,7 +436,7 @@
+@@ -414,7 +470,7 @@
                  .setUsesChronometer(connect > 0)
                  .setWhen(if (connect > 0) connect else System.currentTimeMillis())
                  .setContentIntent(open)

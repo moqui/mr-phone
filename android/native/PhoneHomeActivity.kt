@@ -261,25 +261,61 @@ class PhoneHomeActivity : ComponentActivity() {
 
     private fun lastCallDetails() {
         val data = getSharedPreferences("last-call-end", MODE_PRIVATE)
-        val end = data.getLong("end", 0)
-        val details = if (end == 0L) "No completed call recorded yet. MR Phone needs to be the default phone app during the call." else {
-            val code = data.getInt("cause", DisconnectCause.UNKNOWN)
-            val reason = when (code) {
-                DisconnectCause.LOCAL -> "Ended on this phone"
-                DisconnectCause.REMOTE -> "Ended on the remote side"
-                DisconnectCause.ERROR -> "Call service error"
-                DisconnectCause.RESTRICTED -> "Call restricted"
-                DisconnectCause.OTHER, DisconnectCause.UNKNOWN -> "No specific reason"
-                else -> "Other"
-            }
-            val duration = org.moqui.simdialer.SimCallRules.duration(data.getLong("start", 0), end)
-            val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(end))
-            val request = if (data.getBoolean("requested", false)) "Yes" else "No request recorded"
-            "$date · $duration\n\nAndroid reported: $reason ($code)\nMR Phone requested End: $request"
-        }
-        dialog(AlertDialog.Builder(this).setTitle("Last call details")
-            .setMessage(details).setPositiveButton("Close", null)
+        val rows = runCatching { JSONArray(data.getString("history", null) ?: "[]") }.getOrElse { JSONArray() }
+        if (data.contains("end")) rows.put(JSONObject().put("start", data.getLong("start", 0))
+            .put("end", data.getLong("end", 0)).put("cause", data.getInt("cause", 0))
+            .put("action", if (data.getBoolean("requested", false)) "End" else ""))
+        val contents = label(if (rows.length() == 0) "No connected calls recorded. MR Phone must be the default phone app." else "Checking calls…", 15)
+        contents.setTextIsSelectable(true)
+        contents.setPadding(dp(22), dp(10), dp(22), dp(10))
+        val window = dialog(AlertDialog.Builder(this).setTitle("Recent call details")
+            .setView(ScrollView(this).apply { addView(contents) }).setPositiveButton("Close", null)
             .setNeutralButton("Clear") { _, _ -> data.edit().clear().apply() })
+        if (rows.length() == 0) return
+        worker.execute {
+            val exits = if (android.os.Build.VERSION.SDK_INT >= 30) runCatching {
+                getSystemService(android.app.ActivityManager::class.java)
+                    .getHistoricalProcessExitReasons(packageName, 0, 32).map { Triple(it.pid, it.timestamp, it.reason) }
+            }.getOrDefault(emptyList()) else emptyList()
+            val result = (0 until rows.length()).joinToString("\n\n") { index ->
+                val row = rows.getJSONObject(index)
+                val start = row.optLong("start")
+                val end = row.optLong("end")
+                val until = if (end > 0) end else (0 until rows.length()).map { rows.getJSONObject(it).optLong("start") }
+                    .filter { it > start }.minOrNull() ?: System.currentTimeMillis()
+                val exit = exits.firstOrNull { it.first == row.optInt("pid", -1) && it.second in start..until }
+                val duration = org.moqui.simdialer.SimCallRules.duration(start, end)
+                val code = row.optInt("cause")
+                val reason = when (code) {
+                    DisconnectCause.LOCAL -> "Local"
+                    DisconnectCause.REMOTE -> "Remote"
+                    DisconnectCause.ERROR -> "Call service error"
+                    DisconnectCause.RESTRICTED -> "Restricted"
+                    DisconnectCause.OTHER, DisconnectCause.UNKNOWN -> "Unspecified"
+                    else -> "Other"
+                }
+                val date = java.text.SimpleDateFormat("MMM d, HH:mm:ss", java.util.Locale.getDefault())
+                buildString {
+                    append(date.format(java.util.Date(start)))
+                    if (end > 0) append(" · $duration\nAndroid: $reason ($code)")
+                    else append(" · No end recorded")
+                    append("\nMR Phone End: " + row.optString("action").ifBlank { "No request recorded" })
+                    if (row.has("wifi")) append(if (row.optBoolean("wifi")) "\nWi-Fi calling reported" else "\nWi-Fi calling not reported")
+                    if (row.has("switch")) append(" · changed at " + date.format(java.util.Date(row.optLong("switch"))))
+                    if (exit != null) {
+                        val cause = when (exit.third) {
+                            3 -> "low memory"
+                            4, 5 -> "crash"
+                            6 -> "unresponsive"
+                            10 -> "user request"
+                            else -> "Android code " + exit.third
+                        }
+                        append("\nApp exit: $cause at " + date.format(java.util.Date(exit.second)))
+                    }
+                }
+            }
+            runOnUiThread { if (window.isShowing) contents.text = result }
+        }
     }
 
     private fun directory(contacts: Boolean) {

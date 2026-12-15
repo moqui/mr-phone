@@ -57,3 +57,12 @@ Check two-way audio and the call timer before and after 15 minutes, four hours a
 Check speaker, earpiece, screen lock and return from another app.
 After the call, open Calls and tap the information icon. Compare the end time with the carrier record.
 A local disconnect can come from Android or an accessory. A remote disconnect does not identify which network or person ended the call.
+
+## Investigate a dropped call
+
+Open Calls and tap the information icon. Match the start time and duration to the affected call.
+The app records connected calls before Android removes them. An unfinished entry can also mean a call is in progress.
+Check which control requested End, the Android category, the last Wi-Fi calling change and the time of any app exit.
+A missing exit record does not exclude a process failure. Android provides limited exit history from Android 11 onward.
+Compare with a call on the same SIM, in the same location, using the system dialer.
+Keep one variable different for each test. Avoid disabling Wi-Fi calling where cellular coverage is poor.

@@ -24,8 +24,10 @@ The app opens on **Chats**. The tabs run left to right in this order.
   Google Messages controls RCS and SMS. Open Google Messages for full history and new recipients.
 - **Contacts** reads your Android phone book after permission. Search names and numbers locally.
 - **Calls** offers the Android default phone role, recent and missed calls, and SIM selection.
-  Tap the information icon for the last connected SIM call. It shows the duration, Android disconnect category and whether MR Phone requested End.
-  The app replaces the previous entry and skips emergency calls. Tap Clear to remove the entry.
+  Tap the information icon for up to eight recent connected calls. Tap Clear to erase the records.
+  Each entry shows available disconnect details and whether the call screen or notification requested End.
+  Android can also report Wi-Fi calling changes and app exits. An exit near a call does not prove it caused the disconnect.
+  These local records exclude phone numbers, names and audio. The app skips recognized emergency calls.
 - **Keypad** works without the server. Hold 0 for + and hold Delete to clear.
 
 - **Chats → Chat options → Settings → Desktop companion** opens an optional [desktop connection](companion/) for existing Google Messages threads.
@@ -78,7 +80,7 @@ git -C str0m checkout 5f2183ce7c67117cd1960dfeb11bed11fc188b66
 addons="$PWD/mr-moqui/runtime/components/addon"
 git clone https://github.com/moqui/mr-mantle.git "$addons/mr-mantle"
 git -C "$addons/mr-mantle" checkout 236601f3b962e681cf2f867af2a897d95d62aa78
-git clone --branch v0.1.23 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
+git clone --branch v0.1.24 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
 git -C str0m apply "$addons/mr-phone/source/str0m.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/mr-moqui.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/native.patch"
