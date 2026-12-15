@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.provider.Telephony
+import android.telecom.DisconnectCause
 import android.telecom.TelecomManager
 import android.telephony.PhoneNumberUtils
 import android.text.InputType
@@ -258,11 +259,34 @@ class PhoneHomeActivity : ComponentActivity() {
         body.addView(row, size().apply { bottomMargin = dp(8) })
     }
 
+    private fun lastCallDetails() {
+        val data = getSharedPreferences("last-call-end", MODE_PRIVATE)
+        val end = data.getLong("end", 0)
+        val details = if (end == 0L) "No completed call recorded yet. MR Phone needs to be the default phone app during the call." else {
+            val code = data.getInt("cause", DisconnectCause.UNKNOWN)
+            val reason = when (code) {
+                DisconnectCause.LOCAL -> "Ended on this phone"
+                DisconnectCause.REMOTE -> "Ended on the remote side"
+                DisconnectCause.ERROR -> "Call service error"
+                DisconnectCause.RESTRICTED -> "Call restricted"
+                DisconnectCause.OTHER, DisconnectCause.UNKNOWN -> "No specific reason"
+                else -> "Other"
+            }
+            val duration = org.moqui.simdialer.SimCallRules.duration(data.getLong("start", 0), end)
+            val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(end))
+            val request = if (data.getBoolean("requested", false)) "Yes" else "No request recorded"
+            "$date · $duration\n\nAndroid reported: $reason ($code)\nMR Phone requested End: $request"
+        }
+        dialog(AlertDialog.Builder(this).setTitle("Last call details")
+            .setMessage(details).setPositiveButton("Close", null)
+            .setNeutralButton("Clear") { _, _ -> data.edit().clear().apply() })
+    }
+
     private fun directory(contacts: Boolean) {
         if (contacts) body.addView(topBar("Contacts", icon("Add", "Add contact") {
             open(Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI))
         }, reportMenu()), size())
-        else body.addView(topBar("Calls", reportMenu()), size())
+        else body.addView(topBar("Calls", reportMenu(), lead = icon("Info", "Last call details") { lastCallDetails() }), size())
         val allowed = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         if (contacts && !allowed) {
             val permission = Manifest.permission.READ_CONTACTS

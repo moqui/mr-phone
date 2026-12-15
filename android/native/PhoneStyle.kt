@@ -110,6 +110,7 @@ class Glyph(private val symbol: String, tint: Int, private val size: Int) : Draw
             }
             "Plus" -> { c.line(12f,5f,12f,19f); c.line(5f,12f,19f,12f) }
             "Back" -> { c.line(20f,12f,4.5f,12f); c.line(10.5f,6f,4.5f,12f,10.5f,18f) }
+            "Info" -> { c.drawCircle(12f,12f,9f,pen); c.dot(12f,8f,1.2f); c.line(12f,12f,12f,16f) }
             "More" -> { c.dot(12f,5f,1.7f); c.dot(12f,12f,1.7f); c.dot(12f,19f,1.7f) }
             "Search" -> { c.drawCircle(10.5f,10.5f,6f,pen); c.line(15f,15f,20f,20f) }
             "Voice" -> {

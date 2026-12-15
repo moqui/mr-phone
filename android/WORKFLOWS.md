@@ -45,3 +45,15 @@ These are acceptance steps. They do not certify device or carrier behavior.
 - Group names and stars stay on the phone. Reactions use quoted text. Forwarding text excludes attachments.
 - Sent-message edits, remote deletion, group RCS membership and full cross-app RCS history sync are unavailable.
 - Search covers message text and attachment metadata. It does not index words inside photos or documents.
+
+## Long SIM calls
+
+Run `java -cp "$dialerClasses:$kotlinStdlib" android/checks/LongCallChecks.java` with JDK 21.
+Set `dialerClasses` to the compiled SIM dialer classes and `kotlinStdlib` to the Kotlin standard library JAR.
+This test advances a simulated clock for 26 hours. It checks the display and control rules only.
+
+For a live test, use a consenting test line on a plan that allows long calls.
+Check two-way audio and the call timer before and after 15 minutes, four hours and 24 hours.
+Check speaker, earpiece, screen lock and return from another app.
+After the call, open Calls and tap the information icon. Compare the end time with the carrier record.
+A local disconnect can come from Android or an accessory. A remote disconnect does not identify which network or person ended the call.
