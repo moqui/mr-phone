@@ -1,4 +1,4 @@
-// Keep private content in memory. History stores the folder only.
+// History stores the folder only. Only the host can keep account lists for offline use.
 (() => {
     const contacts = location.pathname.replace(/\/$/, "") === "/contacts"
     const calls = !contacts && new URLSearchParams(location.search).get("tab") === "calls"
@@ -118,7 +118,9 @@
         }
     }
     inShell(find("#deviceChats"), "/Chat")
-    if (calls) inShell(find("#compose"), "/Calls/Dialer")
+    const keypad = find("#keypad")
+    if (keypad) inShell(keypad, "/Calls/Dialer")
+    else if (calls) inShell(find("#compose"), "/Calls/Dialer")
     function quickActions(li, item, name) {
         const number = numberOf(item.phone)
         if (!number) return
@@ -134,12 +136,16 @@
     }
 
     // Merge SIM and account history on the phone. Only the date cursor goes back to the server.
-    async function recentCalls(before, signal) {
+    async function recentCalls(before, signal, saved, denied) {
         const sim = window.moquiDesktop?.sim
-        let serverCalls = [], offline = false
+        let serverCalls = [], offline = false, fromStore = false
         try {
-            const response = await fetch("/phone/rows?view=calls&beforeDate=" + (before || ""), {signal, cache: "no-store"})
+            const response = await fetch("/phone/rows?view=calls&beforeDate=" + (before || ""), {
+                signal, cache: "no-store", headers: saved ? {"X-Moqui-Saved": "1"} : {}
+            })
+            if (response.status === 401 || response.status === 403) denied?.()
             if (!response.ok) throw Error()
+            fromStore = saved || !!response.headers?.get("X-Moqui-Offline")
             serverCalls = (await response.json()).calls
             if (!Array.isArray(serverCalls)) throw Error()
         } catch (error) {
@@ -163,7 +169,7 @@
             try { names = await window.moquiDesktop.contactNames(numbers) || {} } catch { /* Use the name from history. */ }
         }
         const cursor = merged?.calls ? merged.before : rows.length === 30 && rows.at(-1).time
-        return {offline, cursor: cursor && (!before || +cursor < +before) ? cursor : null, rows: rows.map(c => {
+        return {offline, fromStore, cursor: cursor && (!before || +cursor < +before) ? cursor : null, rows: rows.map(c => {
             const missed = c.outcome === "missed"
             const label = missed ? "Missed" : c.outcome === "declined" ? "Declined" :
                 c.outcome === "blocked" ? "Blocked" : c.direction === "out" ? "Outgoing" : "Incoming"
@@ -180,9 +186,14 @@
         find("#filter").setAttribute("aria-label", "Call settings")
         find("#tools").hidden = false
         find("form").hidden = true
-        find("#compose").href = dialer
-        find("#compose").textContent = "Dial pad"
-        find("#compose").className = "dial"
+        const compose = find("#compose")
+        if (keypad) compose.hidden = true
+        else {
+            // Keep the dialer reachable on cached pages with three tabs.
+            compose.href = dialer
+            compose.textContent = "Dial pad"
+            compose.className = "dial"
+        }
     }
     if (contacts) {
         find("h1").textContent = "Contacts"
@@ -212,6 +223,10 @@
     }
     if (calls) find("#options").href = "/qapps/phone/Settings/Phone"
     showFilters(false)
+    if (window.moquiIssueReport?.postMessage) {
+        find("#issueReport").hidden = false
+        find("#issueReport").onclick = () => { showFilters(false); window.moquiIssueReport.postMessage("open") }
+    }
     find("#filter").onclick = () => showFilters(find("#extras").hidden)
     input.onfocus = () => showFilters(true)
     // Device-only searches never go to the account server.
@@ -289,6 +304,16 @@
         if (!index) { page = 0; list.replaceChildren() }
         next.hidden = true
         status.textContent = "Loading…"
+        // Read the first saved page while the live request runs. An old read must never win.
+        let finished = false, preview = false
+        const current = () => pending === request
+        const savedFirst = host?.savedReads && !query && !index
+        const showPreview = items => {
+            if (finished || !current() || !items.length) return
+            list.append(...items.map(row))
+            preview = true
+            status.textContent = "Saved on this device · Checking for updates…"
+        }
         try {
             if (folder === "sms") {
                 const rows = await deviceMessages()
@@ -303,12 +328,22 @@
                 return
             }
             if (calls) {
-                const result = await recentCalls(index, request.signal)
-                if (pending !== request) return
+                const filter = rows => rows.filter(item => folder !== "missed" || item.missed)
+                if (savedFirst) recentCalls(index, request.signal, true)
+                    .then(result => showPreview(filter(result.rows))).catch(() => {})
+                const result = await recentCalls(index, request.signal, false, () => {
+                    if (!current()) return
+                    finished = true
+                    preview = false
+                    list.replaceChildren()
+                })
+                if (!current()) return
+                finished = true
+                if (preview) list.replaceChildren()
                 page = index
-                const shown = result.rows.filter(item => folder !== "missed" || item.missed)
+                const shown = filter(result.rows)
                 list.append(...shown.map(row))
-                status.textContent = result.offline ? "Showing device calls only." : list.children.length ? "" :
+                status.textContent = result.offline ? "Showing device calls only." : result.fromStore ? "Offline · Saved calls" : list.children.length ? "" :
                     result.cursor ? "No matches on this page." : folder === "missed" ? "No missed calls." : "No calls yet."
                 next.hidden = !result.cursor
                 next.textContent = "Show earlier calls"
@@ -316,20 +351,36 @@
                 return
             }
             const params = new URLSearchParams({view, folder, pageIndex: index, searchText: query})
-            const response = await fetch("/" + view + "/rows?" + params, {cache: "no-store", signal: request.signal})
-            if (!response.ok) throw Error()
+            const url = "/" + view + "/rows?" + params
+            const options = {cache: "no-store", signal: request.signal}
+            if (savedFirst) fetch(url, {...options, headers: {"X-Moqui-Saved": "1"}})
+                .then(response => response.ok ? response.json() : null)
+                .then(data => { if (Array.isArray(data?.rows)) showPreview(data.rows) }).catch(() => {})
+            const response = await fetch(url, options)
+            if (!current()) return
+            if (!response.ok) {
+                if (response.status === 401 || response.status === 403) {
+                    preview = false
+                    list.replaceChildren()
+                }
+                throw Error()
+            }
             const result = await response.json()
-            if (pending !== request) return
-            list.append(...result.rows.map(row))
+            if (!current()) return
+            finished = true
+            const items = result.rows.map(row)
+            if (preview) list.replaceChildren()
+            list.append(...items)
             page = index
-            status.textContent = list.children.length ? "" : query ? "No matches." : contacts ? "No contacts here yet." : "No conversations here."
+            status.textContent = response.headers?.get("X-Moqui-Offline") ? "Offline · Saved list" : list.children.length ? "" : query ? "No matches." : contacts ? "No contacts here yet." : "No conversations here."
             next.hidden = index >= result.last
             find("#archive").hidden = contacts || !next.hidden || folder !== "all" || !!query
             next.textContent = "Show more"
             next.onclick = () => load(page + 1)
         } catch {
             if (pending !== request) return
-            status.textContent = "Could not load the list."
+            finished = true
+            status.textContent = preview ? "Offline · Saved list" : "Could not load the list."
             next.hidden = false
             next.textContent = "Retry"
             next.onclick = () => load(index)
@@ -379,6 +430,9 @@
     })
     document.addEventListener("visibilitychange", () => {
         if (!document.hidden && !handoff.open && !page) load(0)
+    })
+    window.addEventListener("online", () => {
+        if (!document.hidden && !handoff.open && !page && !sheet.open) load(0)
     })
     window.addEventListener("pageshow", () => {
         if (chats && location.hash.startsWith("#text=")) {

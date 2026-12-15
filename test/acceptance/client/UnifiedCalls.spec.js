@@ -1,4 +1,4 @@
-feature("Calls has a dial pad, missed filter and navigation to both other tabs", {
+feature("Calls has a missed filter and navigation in the same order as the Android app", {
     when() {
         const page = browser.newPage({user: "phone.client.a", password: "PhoneClient1!!", viewport: {width: 360, height: 800}, timeout: 4})
         page.goto("/phone?tab=calls")
@@ -8,13 +8,13 @@ feature("Calls has a dial pad, missed filter and navigation to both other tabs",
         return page.evaluate(() => ({
             active: document.querySelector('footer a[aria-current="page"]').textContent,
             tabs: Array.from(document.querySelectorAll("footer a")).map(a => a.getAttribute("href")).join(" "),
-            dial: document.querySelector("#compose").getAttribute("href"),
+            dial: document.querySelector("#keypad").getAttribute("href"),
             fits: document.documentElement.scrollWidth <= innerWidth
         }))
     },
     then({active, tabs, dial, fits}) {
         active == "Calls"
-        tabs == "/phone /phone?tab=calls /contacts"
+        tabs == "/phone /contacts /phone?tab=calls /qapps/phone/Calls/Dialer"
         dial == "/qapps/phone/Calls/Dialer"
         fits == true
     },
