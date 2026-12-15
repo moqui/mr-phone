@@ -8,11 +8,16 @@ object RcsNative {
     }
 
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
-    internal var listener: ((Boolean) -> Unit)? = null
+    internal val io = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile internal var background: ((Boolean) -> Unit)? = null
+    @Volatile internal var listener: ((Boolean) -> Unit)? = null
 
     /** Called by the carrier runtime. Never block a network callback on disk or Android UI. */
     fun messagesChanged(incoming: Boolean) {
-        main.post { listener?.invoke(incoming) }
+        main.post {
+            listener?.invoke(incoming)
+            background?.invoke(incoming)
+        }
     }
 
     external fun nativeNetwork(cellular: Boolean, servers: String)

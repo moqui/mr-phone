@@ -12,6 +12,15 @@ class RcsSetupChecks {
         expect("Forbidden:SetupHttps403", SetupIssue.REFUSED, true);
         expect("Forbidden:MissingProfile", SetupIssue.PROFILE, false);
         expect("Forbidden:DisabledProfile", SetupIssue.DISABLED, false);
+        expect("Forbidden:NoProfileDocument", SetupIssue.NO_DOCUMENT, true);
+        expect("Forbidden:NoRcsApplication", SetupIssue.NO_RCS, true);
+        expect("Forbidden:NoMatchingIms", SetupIssue.NO_IMS, false);
+        expect("Forbidden:ResetProfile", SetupIssue.RESET, false);
+        Long[] delays = {null, 5000L, 30000L, 120000L, null};
+        for (int i = 0; i < delays.length; i++) {
+            if (!java.util.Objects.equals(delays[i], RcsSetupKt.registrationRetry(i - 1)))
+                throw new AssertionError("retry " + (i - 1));
+        }
         expect("Forbidden", SetupIssue.UNKNOWN, true);
         expect("Retry after 0 because of reason: RequireCellularNetworkOrMsisdn", SetupIssue.NUMBER, true);
         expect("NetworkIO", SetupIssue.NETWORK, false);
@@ -29,6 +38,6 @@ class RcsSetupChecks {
         for (String code : new String[]{"", "12+4", " 123", "12345678901234567", "12&x=3"}) {
             if (RcsSetupKt.validCarrierCode(code)) throw new AssertionError("invalid input");
         }
-        System.out.println("11 setup errors, 7 registration transitions and 6 code formats passed");
+        System.out.println("15 setup errors, 5 retry cases, 7 registration transitions and 6 code formats passed");
     }
 }

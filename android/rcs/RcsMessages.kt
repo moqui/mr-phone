@@ -25,7 +25,6 @@ import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
 import java.util.Date
-import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -46,7 +45,7 @@ internal fun carrierKey(alias: String): SecretKey {
 }
 
 /** Encrypted local store for GSMA carrier RCS provisioning documents (IMS + RCS XML). */
-private class RcsConfigStore(private val host: PhoneHomeActivity) {
+internal class RcsConfigStore(host: Context) {
     private val prefs = host.getSharedPreferences("rcs-rust-config", 0)
     private val alias = "mr-phone-rcs-rust"
 
@@ -82,6 +81,42 @@ private class RcsConfigStore(private val host: PhoneHomeActivity) {
     }
 }
 
+internal fun notifyIncoming(host: Context) {
+    if (Build.VERSION.SDK_INT >= 33 && host.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+        != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+    val manager = host.getSystemService(android.app.NotificationManager::class.java) ?: return
+    if (!manager.areNotificationsEnabled()) return
+    val channel = "carrier_rcs"
+    manager.createNotificationChannel(android.app.NotificationChannel(channel, "RCS messages",
+        android.app.NotificationManager.IMPORTANCE_HIGH))
+    val intent = android.content.Intent(host, PhoneHomeActivity::class.java)
+        .setAction("org.moqui.phone.SHOW_CHATS")
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    val pending = android.app.PendingIntent.getActivity(host, 2701, intent,
+        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+    val alert = android.app.Notification.Builder(host, channel)
+        .setSmallIcon(android.R.drawable.sym_action_chat)
+        .setContentTitle("New RCS message")
+        .setContentText("Open Chats to read it")
+        .setContentIntent(pending)
+        .setAutoCancel(true)
+        .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
+        .setCategory(android.app.Notification.CATEGORY_MESSAGE)
+        .build()
+    runCatching { manager.notify(channel, 2701, alert) }
+}
+
+
+internal fun updateCarrierNetwork(host: Context) {
+    val cm = host.getSystemService(android.net.ConnectivityManager::class.java)
+    val net = cm?.activeNetwork
+    val caps = cm?.getNetworkCapabilities(net)
+    val cellular = caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    val dns = cm?.getLinkProperties(net)?.dnsServers.orEmpty().mapNotNull { it.hostAddress }.joinToString(" ")
+    RcsNative.nativeNetwork(cellular, dns)
+}
+
+
 /**
  * Native GSMA RCS client backed by Apache-2.0 `rust-rcs-client` via JNI (`libmr_phone_rcs.so`).
  * Compiled into MR Phone only when built with the `rcs` framework flag (`--rcs`).
@@ -89,35 +124,10 @@ private class RcsConfigStore(private val host: PhoneHomeActivity) {
 @androidx.annotation.Keep
 class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     private val events: (Boolean) -> Unit = { incoming ->
-        if (!worker.isShutdown) {
+        if (!closed) {
             refreshState()
-            if (incoming && !foreground) showAlert()
+            if (incoming && !foreground) notifyIncoming(host)
         }
-    }
-
-    private fun showAlert() {
-        if (Build.VERSION.SDK_INT >= 33 && host.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-            != android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        val manager = host.getSystemService(android.app.NotificationManager::class.java) ?: return
-        if (!manager.areNotificationsEnabled()) return
-        val channel = "carrier_rcs"
-        manager.createNotificationChannel(android.app.NotificationChannel(channel, "RCS messages",
-            android.app.NotificationManager.IMPORTANCE_HIGH))
-        val intent = android.content.Intent(host, PhoneHomeActivity::class.java)
-            .setAction("org.moqui.phone.SHOW_CHATS")
-            .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pending = android.app.PendingIntent.getActivity(host, 2701, intent,
-            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-        val alert = android.app.Notification.Builder(host, channel)
-            .setSmallIcon(android.R.drawable.sym_action_chat)
-            .setContentTitle("New RCS message")
-            .setContentText("Open Chats to read it")
-            .setContentIntent(pending)
-            .setAutoCancel(true)
-            .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
-            .setCategory(android.app.Notification.CATEGORY_MESSAGE)
-            .build()
-        runCatching { manager.notify(channel, 2701, alert) }
     }
 
     private val store = RcsConfigStore(host)
@@ -135,7 +145,8 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
             JSONArray(live)
         }
     }
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker get() = RcsNative.io
+    @Volatile private var closed = false
     private val rcsDir: String by lazy {
         File(host.noBackupFilesDir, "rcs-client").apply { mkdirs() }.absolutePath
     }
@@ -163,6 +174,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     private var currentContact: String? = null
     @Volatile private var initialized = false
     private var pendingSub = -1
+    private var pendingNumber = ""
     private var provisioningSub = -1
     private var setupFailure: SetupIssue? = null
     private var phase = SetupPhase.IDLE
@@ -183,10 +195,12 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     private var refreshSend: ((Boolean) -> Unit)? = null
     private val role = host.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val requested = pendingSub
+        val number = pendingNumber
+        pendingNumber = ""
         pendingSub = -1
         if (active && requested >= 0) {
             if (requested != defaultSubId()) host.toast("Your data SIM changed. Start setup again.")
-            else if (SimRole.held(host)) connectSim()
+            else if (SimRole.held(host)) connectSim(number)
             else host.toast("Default app unchanged. Carrier setup stopped.")
         }
     }
@@ -196,15 +210,6 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     private var lastMessages: String? = null
     private var publish: ((List<ChatPreview>) -> Unit)? = null
     private val update = Runnable { if ((active || publish != null) && foreground) refreshState() }
-
-    private fun updateNetwork() {
-        val cm = host.getSystemService(android.net.ConnectivityManager::class.java)
-        val net = cm?.activeNetwork
-        val caps = cm?.getNetworkCapabilities(net)
-        val cellular = caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
-        val dns = cm?.getLinkProperties(net)?.dnsServers.orEmpty().mapNotNull { it.hostAddress }.joinToString(" ")
-        RcsNative.nativeNetwork(cellular, dns)
-    }
 
     // The portable Rust TLS client reads PEM roots from its private certs directory.
     private fun prepareRoots() {
@@ -246,7 +251,8 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     }
 
     private var openPeer: (String) -> Unit = {}
-    private fun connect() {
+    private fun connect(force: Boolean = false) {
+        if (RcsConnectionService.enabled(host) && RcsNative.background == null) RcsConnectionService.enable(host)
         RcsNative.listener = events
         host.getSystemService(android.app.NotificationManager::class.java)?.cancel("carrier_rcs", 2701)
         if (!initialized) {
@@ -254,7 +260,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
             worker.execute {
                 try {
                     prepareRoots()
-                    updateNetwork()
+                    updateCarrierNetwork(host)
                     RcsNative.nativeInit(rcsDir)
                     val saved = store.load()
                     if (saved != null) {
@@ -262,13 +268,19 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                         if (sub < 0 || sub != saved.optInt("sub_id", -1)) {
                             initialized = false
                             host.runOnUiThread {
-                                if (active) statusView?.text = "Select the original data SIM or reset RCS in RCS options."
+                                registered = false
+                                refreshSend?.invoke(false)
+                                if (active) statusView?.apply {
+                                    visibility = View.VISIBLE
+                                    text = "Select the original data SIM or reset RCS in RCS options."
+                                }
                             }
                             return@execute
                         }
                         val ims = saved.optString("ims_config")
                         val rcs = saved.optString("rcs_config")
-                        if (ims.isNotBlank() && rcs.isNotBlank()) {
+                        val state = JSONObject(RcsNative.nativeStatus()).optString("state")
+                        if (ims.isNotBlank() && rcs.isNotBlank() && (force || state !in listOf("connecting", "authenticated", "connected"))) {
                             RcsNative.nativeConfigureAndConnect(
                                 saved.optInt("sub_id", defaultSubId()),
                                 rcsDir,
@@ -326,11 +338,11 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
             RcsNative.listener = null
             worker.execute {
                 runCatching { snapshot() }
-                if (RcsNative.listener == null) runCatching { RcsNative.nativeDisconnect() }
+                if (RcsNative.listener == null && RcsNative.background == null && !RcsConnectionService.enabled(host)) runCatching { RcsNative.nativeDisconnect() }
             }
         }
         worker.execute { history.close() }
-        worker.shutdown()
+        closed = true
     }
 
     override fun back(): Boolean {
@@ -357,6 +369,17 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
 
     private fun options(anchor: View) = with(host) {
         val menu = PopupMenu(this, anchor)
+        if (packageManager.resolveService(android.content.Intent(this, RcsConnectionService::class.java), 0) != null) {
+            val on = RcsConnectionService.enabled(this)
+            menu.menu.add(if (on) "Stop background connection" else "Receive in background").setOnMenuItemClickListener {
+                if (on) RcsConnectionService.disable(this)
+                else if (!registered) toast("Connect to your carrier first.")
+                else if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) alertPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                else startListener()
+                true
+            }
+        }
         menu.menu.add("Reconnect").setOnMenuItemClickListener { reconnect(); true }
         menu.menu.add("Refresh").setOnMenuItemClickListener { refreshState(); true }
         menu.menu.add("Reset carrier RCS").setOnMenuItemClickListener { resetDialog(); true }
@@ -364,11 +387,19 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         menu.show()
     }
 
+    private val alertPermission = host.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && registered) startListener() else host.toast("Allow notifications to receive RCS alerts.")
+    }
+
+    private fun startListener() {
+        if (!RcsConnectionService.enable(host)) host.toast("Android could not start the RCS connection.")
+    }
+
     private fun reconnect() {
         refreshSend?.invoke(false)
         statusView?.text = "Reconnecting…"
         initialized = false
-        connect()
+        connect(true)
     }
 
     private fun backToChats() {
@@ -475,7 +506,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     welcome(panel, "Chats", "RCS isn’t connected", listOf(detail, hint).filter { it.isNotEmpty() }.joinToString("\n\n"),
                         primary(if (requestedPeer != null) "Return to conversation" else "Back to chats") { backToChats() },
                         if (offer) button("Try with my number") { numberDialog() }
-                        else if (issue == SetupIssue.EXPIRED || issue == SetupIssue.TIMEOUT)
+                        else if (issue in setOf(SetupIssue.EXPIRED, SetupIssue.TIMEOUT, SetupIssue.NO_DOCUMENT, SetupIssue.NO_IMS, SetupIssue.NO_RCS))
                             button("Try again") { if (usedNumber) numberDialog() else connectSim() }
                         else button("Mobile network settings") { open(android.content.Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) },
                         "Use More to retry setup or choose your default messaging app.")
@@ -564,12 +595,14 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
     }
 
     private fun refreshState() {
-        if (worker.isShutdown) return
+        if (closed) return
         worker.execute {
             try {
                 val msgs = snapshot()
-                updateNetwork()
+                updateCarrierNetwork(host)
                 val st = JSONObject(RcsNative.nativeStatus())
+                val sameSim = !store.configured || (defaultSubId() >= 0 && store.load()?.optInt("sub_id", -1) == defaultSubId())
+                if (!sameSim && st.optString("state") !in listOf("idle", "disconnected")) RcsNative.nativeDisconnect()
                 val peers = (0 until msgs.length()).map { msgs.getJSONObject(it).optString("contact") }.distinct()
                 val index = peers.associateWith { contactNames[it] ?: lookup(it) }
 
@@ -591,11 +624,11 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                 }
 
                 host.runOnUiThread {
-                    if ((!active && publish == null) || !foreground) return@runOnUiThread
+                    if (closed || (!active && publish == null) || !foreground) return@runOnUiThread
                     contactNames = index
                     main.removeCallbacks(update)
                     if (store.configured || st.optString("config_status") !in listOf("", "error")) main.postDelayed(update, 2500)
-                    registered = st.optString("state") == "connected" && st.optString("config_status") != "error"
+                    registered = sameSim && st.optString("state") == "connected" && st.optString("config_status") != "error"
                     val next = setupPhase(store.configured, st.optString("config_status"))
                     if (next != SetupPhase.IDLE && phase != next) {
                         phase = next
@@ -630,8 +663,9 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                     }
                     val state = st.optString("state", "idle")
                     val cfg = st.optString("config_status", "")
-                    refreshSend?.invoke(state == "connected" && cfg != "error")
+                    refreshSend?.invoke(registered)
                     val message = when {
+                        !sameSim -> "Data SIM changed. Select the original SIM and tap to reconnect."
                         !store.configured -> ""
                         cfg == "error" -> setupIssue(st.optString("last_error")).description
                         state == "connected" -> "Connected"
@@ -642,7 +676,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                         visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
                         text = message
                         setOnClickListener(when {
-                            store.configured && state != "connected" -> View.OnClickListener { reconnect() }
+                            store.configured && !registered -> View.OnClickListener { reconnect() }
                             else -> null
                         })
                     }
@@ -734,8 +768,9 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                         .setNegativeButton("Keep current app", null)
                         .setPositiveButton("Choose default") { _, _ ->
                             pendingSub = sub
+                            pendingNumber = number
                             runCatching { role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_SMS)) }
-                                .onFailure { pendingSub = -1; host.toast("Could not open Android’s texting app settings.") }
+                                .onFailure { pendingSub = -1; pendingNumber = ""; host.toast("Could not open Android’s texting app settings.") }
                         })
                     return
                 }
@@ -761,7 +796,7 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
             try {
                 check(sub == defaultSubId())
                 provisioningSub = sub
-                updateNetwork()
+                updateCarrierNetwork(host)
                 RcsNative.nativeInit(rcsDir)
                 val started = JSONObject(RcsNative.nativeStartAutoConfig(sub, mcc, mnc, subscriber, equipment, number, rcsDir))
                 if (started.optString("config_status") == "error") {
@@ -883,13 +918,20 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Reset") { _, _ ->
                     currentContact = null
+                    RcsConnectionService.disable(host)
                     pause()
                     worker.execute {
                         RcsNative.nativeDisconnect()
                         store.clear()
                         registered = false
                         File(rcsDir).listFiles()?.filter { it.isFile }?.forEach { it.delete() }
-                        runOnUiThread { if (active) { render(); resume() } }
+                        runOnUiThread {
+                            phase = SetupPhase.IDLE
+                            busy = false
+                            setupFailure = null
+                            initialized = false
+                            if (active) { render(); resume() }
+                        }
                     }
                 }
         )

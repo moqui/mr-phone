@@ -2,7 +2,7 @@ diff --git a/crates/moqui-mobile/gen/android/app/build.gradle.kts b/crates/moqui
 index 2ee663672..62f06597d 100644
 --- a/crates/moqui-mobile/gen/android/app/build.gradle.kts
 +++ b/crates/moqui-mobile/gen/android/app/build.gradle.kts
-@@ -121,6 +121,11 @@ android {
+@@ -121,6 +121,12 @@ android {
              }
          }
      }
@@ -10,6 +10,7 @@ index 2ee663672..62f06597d 100644
 +    if (buildEnv("MOQUI_ANDROID_RCS") == "1") {
 +        sourceSets.getByName("main").java.srcDir(requireNotNull(buildEnv("MR_PHONE_RCS_KOTLIN")))
 +        sourceSets.getByName("main").jniLibs.srcDir(requireNotNull(buildEnv("MOQUI_ANDROID_RCS_JNILIBS")))
++        sourceSets.getByName("release").manifest.srcFile(file(requireNotNull(buildEnv("MR_PHONE_RCS_KOTLIN"))).resolve("AndroidManifest.xml"))
 +    }
      compileSdk = 37
      namespace = "org.moqui.mobile"

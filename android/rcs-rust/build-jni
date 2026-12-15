@@ -90,6 +90,7 @@ cp -R "$client/." "$local_client/"
 sed -i 's/network_type == 1/network_type == 2/' "$local_client/src/connection/msrp_connection_config.rs"
 # Keep discovery, setup and missing-profile failures distinct in the app.
 patch --batch --forward -d "$local_client" -p1 < "$script_dir/provisioning.patch"
+patch --batch --forward -d "$local_client" -p1 < "$script_dir/profiles.patch"
 export CARGO_TARGET_DIR="$script_dir/target"
 cargo build --locked --config "paths=['$local_core','$local_client']" --release --features rcs --target "$rust_target"
 

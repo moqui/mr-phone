@@ -80,7 +80,7 @@ git -C str0m checkout 5f2183ce7c67117cd1960dfeb11bed11fc188b66
 addons="$PWD/mr-moqui/runtime/components/addon"
 git clone https://github.com/moqui/mr-mantle.git "$addons/mr-mantle"
 git -C "$addons/mr-mantle" checkout 236601f3b962e681cf2f867af2a897d95d62aa78
-git clone --branch v0.1.24 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
+git clone --branch v0.1.25 https://github.com/moqui/mr-phone.git "$addons/mr-phone"
 git -C str0m apply "$addons/mr-phone/source/str0m.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/mr-moqui.patch"
 git -C mr-moqui apply "$addons/mr-phone/source/native.patch"
@@ -94,6 +94,8 @@ To include the optional native GSMA RCS client (`rust-rcs-client`, Apache-2.0, g
 ```sh
 android/build --rcs --target aarch64 --apk
 ```
+
+After an RCS build, run `android/checks/carrier-profiles` to check profile matching and message handling without a SIM.
 
 ## Server checks
 

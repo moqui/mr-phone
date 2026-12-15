@@ -107,6 +107,11 @@ For ordinary SMS and MMS, skip this section. Direct RCS uses the active mobile d
 6. Wait for **Connected** before sending. Tap a disconnected status to reconnect. Check receipt on another phone.
    Send stays off until the carrier client registers. MR Phone does not resend a failed RCS message by SMS.
 
+After registration, open **RCS chats → ⋮ → Receive in background** to keep the connection open.
+Allow notifications. The persistent notification shows the connection state and lets you stop the listener.
+On disconnection, MR Phone retries registration after 5 seconds, 30 seconds and 2 minutes.
+It never retries a message or verification code. The listener stops if the data SIM changes.
+
 This client supports text only. It has no SMS fallback, verified end-to-end encryption or background delivery guarantee.
 MR Phone stores RCS message bodies and sender details in an encrypted local database. Event keys include timestamps.
 Its encryption key is separate from the carrier configuration key. Both use Android Keystore.

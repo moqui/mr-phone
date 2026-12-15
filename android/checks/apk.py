@@ -35,6 +35,9 @@ with zipfile.ZipFile(args.apk) as apk:
     files = set(apk.namelist())
     library = "lib/arm64-v8a/libmr_phone_rcs.so"
     if args.rcs is not None:
+        for item in ("org.moqui.mobile.RcsConnectionService", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"):
+            if (f'"{item}"' in manifest) != args.rcs:
+                raise SystemExit(f"Unexpected RCS service packaging: {item}")
         dex = [apk.read(name) for name in files if re.fullmatch(r"classes[0-9]*[.]dex", name)]
         for cls in (b"Lorg/moqui/mobile/RcsMessages;", b"Lorg/moqui/mobile/RcsNative;"):
             if any(cls in data for data in dex) != args.rcs:
@@ -49,10 +52,10 @@ with zipfile.ZipFile(args.apk) as apk:
                     raise SystemExit(f"Missing JNI method: {method}")
             if b"messagesChanged" not in so or b"(Z)V" not in so:
                 raise SystemExit("Missing native RCS notification callback")
-            for stage in (b"DiscoveryHttp403", b"SetupHttps403", b"DisabledProfile", b"MissingProfile", b"CodeExpired", b"SetupTimeout"):
+            for stage in (b"DiscoveryHttp403", b"SetupHttps403", b"DisabledProfile", b"NoProfileDocument", b"NoRcsApplication", b"NoMatchingIms", b"ResetProfile", b"CodeExpired", b"SetupTimeout"):
                 if stage not in so or not any(stage in data for data in dex):
                     raise SystemExit(f"Missing RCS setup stage: {stage}")
-            for marker in (b"messagesChanged", b"carrier-history.db", b"carrier_rcs"):
+            for marker in (b"messagesChanged", b"carrier-history.db", b"carrier_rcs", b"carrier_connection"):
                 if not any(marker in data for data in dex):
                     raise SystemExit(f"Missing RCS alert or storage code: {marker}")
             print("RCS classes, history, alert callback and JNI exports passed")

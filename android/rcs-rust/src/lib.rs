@@ -40,10 +40,27 @@ struct SharedState {
     last_error: String,
     messages: VecDeque<RcsMessage>,
     next_id: u64,
+    generation: u64,
+    received: VecDeque<(String, String)>,
 }
 
 #[allow(dead_code)]
 impl SharedState {
+    fn accept_incoming(&mut self, sender: &str, imdn: &str) -> bool {
+        if imdn.is_empty() || imdn.len() > 256 {
+            return true;
+        }
+        let key = (sender.to_string(), imdn.to_string());
+        if self.received.contains(&key) {
+            return false;
+        }
+        if self.received.len() >= MAX_MESSAGES {
+            self.received.pop_front();
+        }
+        self.received.push_back(key);
+        true
+    }
+
     fn push_message(
         &mut self,
         contact: String,
@@ -293,6 +310,11 @@ mod backend {
         let rt = Arc::clone(&h.rt);
         let shared = Arc::clone(&h.shared);
 
+        let generation = {
+            let mut st = shared.lock().unwrap();
+            st.generation += 1;
+            st.generation
+        };
         if let Some(old) = h.engine.take() {
             old.disconnect(Arc::clone(&rt));
         }
@@ -305,25 +327,36 @@ mod backend {
             ctx,
             move |reg_state| {
                 let mut st = shared_state.lock().unwrap();
+                if st.generation != generation {
+                    return;
+                }
                 st.registration = match reg_state {
                     RcsEngineRegistrationState::NONE => "disconnected".to_string(),
                     RcsEngineRegistrationState::AUTHENTICATED(_) => "authenticated".to_string(),
                     RcsEngineRegistrationState::MAINTAINED(_) => "connected".to_string(),
                 };
+                drop(st);
+                changed(false);
             },
             move |_svc_type,
                   _session,
                   contact_uri,
                   _content_type,
                   content_body,
-                  _imdn,
+                  imdn,
                   _date,
                   cpim_from| {
                 let mut st = shared_msg.lock().unwrap();
+                if st.generation != generation {
+                    return;
+                }
                 let sender = cpim_from
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or(contact_uri)
                     .to_string();
+                if !st.accept_incoming(&sender, imdn) {
+                    return;
+                }
                 st.push_message(
                     sender,
                     content_body.to_string(),
@@ -391,13 +424,13 @@ mod backend {
             text,
             recipient,
             RecipientType::Contact,
-            move |code, reason| {
+            move |code, _reason| {
                 let mut st = shared_cb.lock().unwrap();
                 if let Some(item) = st.messages.iter_mut().find(|m| m.id == msg_id) {
                     if (200..300).contains(&code) {
                         item.status = "sent".to_string();
                     } else {
-                        item.status = format!("failed:{code} {reason}");
+                        item.status = format!("Failed ({code})");
                     }
                 }
                 drop(st);
@@ -639,6 +672,20 @@ pub extern "system" fn Java_org_moqui_mobile_RcsNative_nativeMessagesJson(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_replays_are_scoped_to_sender() {
+        let mut st = SharedState::default();
+        assert!(st.accept_incoming("a", "id"));
+        assert!(!st.accept_incoming("a", "id"));
+        assert!(st.accept_incoming("b", "id"));
+        assert!(st.accept_incoming("a", ""));
+        assert!(st.accept_incoming("a", ""));
+        for n in 0..MAX_MESSAGES {
+            assert!(st.accept_incoming("a", &n.to_string()));
+        }
+        assert!(st.accept_incoming("a", "id"));
+    }
 
     #[test]
     fn shared_state_caps_message_history() {
