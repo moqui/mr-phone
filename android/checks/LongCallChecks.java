@@ -7,6 +7,13 @@ class LongCallChecks {
     public static void main(String[] args) {
         var rules = SimCallRules.INSTANCE;
         var live = List.of(new SimCallRules.Shown(4, false, false));
+        var waiting = List.of(live.get(0), new SimCallRules.Shown(2, false, false));
+        check(rules.current(waiting) == 1);
+        check(rules.acceptsRing("second", "second", 2));
+        check(rules.acceptsRing("second", "second", 13));
+        check(!rules.acceptsRing("old", "second", 2));
+        check(!rules.acceptsRing(null, "second", 2));
+        for (int state : new int[]{3, 4, 7, 10}) check(!rules.acceptsRing("second", "second", state));
         long expires = 0;
         int acquisitions = 0;
         for (long now = 0; now <= 26 * 3600_000L; now += 1000) {

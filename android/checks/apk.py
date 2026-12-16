@@ -30,6 +30,15 @@ for item in ["org.moqui.simdialer.SimInCallService", "android.telecom.InCallServ
              "org.moqui.mobile.MainActivity"]:
     if f'"{item}"' not in manifest:
         raise SystemExit(f"Missing Android component or permission: {item}")
+# Check the merged service itself. An unrelated VoIP service can declare the same type.
+services = re.split(r"(?m)^      E: ", manifest)
+carrier = next((entry for entry in services if entry.startswith("service ") and
+                '"org.moqui.simdialer.SimInCallService"' in entry), "")
+if not re.search(r'android:foregroundServiceType.*\)0x4$', carrier, re.M):
+    raise SystemExit("Incoming service missing phoneCall foreground type")
+for permission in ("FOREGROUND_SERVICE_PHONE_CALL", "USE_FULL_SCREEN_INTENT", "POST_NOTIFICATIONS"):
+    if f'"android.permission.{permission}"' not in manifest:
+        raise SystemExit(f"Missing call alert permission: {permission}")
 resources = run("aapt2", "dump", "resources", args.apk)
 with zipfile.ZipFile(args.apk) as apk:
     files = set(apk.namelist())

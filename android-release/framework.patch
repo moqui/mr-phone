@@ -1916,10 +1916,41 @@ new file mode 100644
 +++ b/crates/moqui-mobile/gen/android/app/call-editor.pro
 @@ -0,0 +1 @@
 +-keep class org.moqui.mobile.IssueReport { public static void trace(java.lang.String); public static android.widget.Button menu(android.app.Activity); }
+diff --git a/crates/tauri-plugin-sim-dialer/android/build.gradle.kts b/crates/tauri-plugin-sim-dialer/android/build.gradle.kts
+index c79eaea..031b49a 100644
+--- a/crates/tauri-plugin-sim-dialer/android/build.gradle.kts
++++ b/crates/tauri-plugin-sim-dialer/android/build.gradle.kts
+@@ -13,6 +13,7 @@ plugins {
+ android {
+     namespace = "org.moqui.simdialer"
+     compileSdk = 37
++    testOptions.unitTests.isIncludeAndroidResources = true
+ 
+     defaultConfig {
+         minSdk = 26
+@@ -40,4 +41,5 @@ dependencies {
+     implementation(project(":tauri-android"))
+     // the JVM tests of SimCallRules (src/test), where a JDK 17 is
+     testImplementation("junit:junit:4.13.2")
++    testImplementation("org.robolectric:robolectric:4.14.1")
+ }
+diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/AndroidManifest.xml b/crates/tauri-plugin-sim-dialer/android/src/main/AndroidManifest.xml
+index ab7fe3d..b9e83bc 100644
+--- a/crates/tauri-plugin-sim-dialer/android/src/main/AndroidManifest.xml
++++ b/crates/tauri-plugin-sim-dialer/android/src/main/AndroidManifest.xml
+@@ -19,6 +19,7 @@
+              rings (IN_CALL_SERVICE_RINGING false). Exported, as Android's reference wants of a service Telecom binds. -->
+         <service
+             android:name=".SimInCallService"
++            android:foregroundServiceType="phoneCall"
+             android:exported="true"
+             android:permission="android.permission.BIND_INCALL_SERVICE">
+             <meta-data android:name="android.telecom.IN_CALL_SERVICE_UI" android:value="true" />
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt
+index 76b2605..6e2c131 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt
-@@ -12,9 +12,12 @@
+@@ -12,9 +12,12 @@ import android.content.Intent
   */
  class SimCallActionReceiver : BroadcastReceiver() {
      override fun onReceive(context: Context, intent: Intent) {
@@ -1932,11 +1963,12 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
 +            END -> SimCallStore.end(token, "Notification")
          }
      }
-
+ 
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
+index ddecda0..ecb1d66 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
-@@ -47,6 +47,7 @@
+@@ -47,6 +47,7 @@ class SimCallActivity : Activity() {
      /** What the screen shows but the time (its views are made again only when it changes), and its status line. */
      private var lastShape: String? = null
      private var statusView: TextView? = null
@@ -1944,7 +1976,20 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
      private var proximity: PowerManager.WakeLock? = null
      private val listener: () -> Unit = { render() }
      private val tick = object : Runnable {
-@@ -169,7 +170,7 @@
+@@ -76,7 +77,11 @@ class SimCallActivity : Activity() {
+     }
+ 
+     private fun handle(intent: Intent?) {
+-        if (intent?.action == ACTION_ANSWER) SimCallStore.answer()
++        if (intent?.action == ACTION_ANSWER) {
++            val token = intent.data?.lastPathSegment
++            intent.action = Intent.ACTION_MAIN
++            if (token != null) SimCallStore.answer(token)
++        }
+         render()
+     }
+ 
+@@ -169,7 +174,7 @@ class SimCallActivity : Activity() {
          // new each second, so TalkBack lost its place and uiautomator never found the screen idle
          // (the SIMs offered when Telecom asks which: a late suggestion makes it again)
          val offered = if (controls.pickSim) accountsOf(call) else emptyList()
@@ -1953,7 +1998,7 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
              .joinToString("|")
          val shown = statusView
          if (shape == lastShape && shown != null) {
-@@ -196,7 +197,7 @@
+@@ -196,7 +201,7 @@ class SimCallActivity : Activity() {
          column.addView(LinearLayout(this), LinearLayout.LayoutParams(1, 0, 1f))
          if (controls.pickSim) column.addView(sims(call))
          else if (keypad && controls.keypad) column.addView(keys(call)) else column.addView(grid(controls))
@@ -1961,27 +2006,29 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
 +        column.addView(actions(controls, SimCallStore.token(call)))
          setContentView(column)
      }
-
-@@ -323,7 +324,7 @@
+ 
+@@ -323,7 +328,7 @@ class SimCallActivity : Activity() {
      }
-
+ 
      /** The ring's Decline, Reply and Answer, or the call's End. */
 -    private fun actions(controls: SimCallRules.Controls): View {
 +    private fun actions(controls: SimCallRules.Controls, token: String): View {
          val row = LinearLayout(this).apply {
              orientation = LinearLayout.HORIZONTAL
              gravity = Gravity.CENTER
-@@ -335,7 +336,7 @@
+@@ -334,8 +339,8 @@ class SimCallActivity : Activity() {
+         fun add(view: View) = row.addView(view, LinearLayout.LayoutParams(0, dp(64), 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
          if (controls.decline) add(button(getString(R.string.simdialer_decline), red) { SimCallStore.decline(null) })
          if (controls.reply) add(button(getString(R.string.simdialer_reply), Color.rgb(44, 54, 70)) { reply() })
-         if (controls.answer) add(button(getString(R.string.simdialer_answer), green) { SimCallStore.answer() })
+-        if (controls.answer) add(button(getString(R.string.simdialer_answer), green) { SimCallStore.answer() })
 -        if (controls.end) add(button(getString(R.string.simdialer_end), red) { SimCallStore.end() })
++        if (controls.answer) add(button(getString(R.string.simdialer_answer), green) { SimCallStore.answer(token) })
 +        if (controls.end) add(button(getString(R.string.simdialer_end), red) { SimCallStore.end(token, "Call screen") })
          return row
      }
-
-@@ -396,11 +397,19 @@
-
+ 
+@@ -396,11 +401,19 @@ class SimCallActivity : Activity() {
+ 
      /** The screen off at the ear while a call is live on the earpiece. */
      private fun nearEar(on: Boolean) {
 -        if (on == (proximity?.isHeld == true)) return
@@ -2003,9 +2050,10 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
              proximity?.let { if (it.isHeld) it.release() }
              proximity = null
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt
+index 2a66033..b89095d 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt
-@@ -19,6 +19,14 @@
+@@ -19,6 +19,14 @@ import java.util.Locale
   * show by its own capabilities.
   */
  object SimCallRules {
@@ -2020,10 +2068,33 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
      // android.telecom.Call's states
      const val STATE_NEW = 0
      const val STATE_DIALING = 1
+@@ -100,6 +108,9 @@ object SimCallRules {
+     fun count(calls: List<Shown>): Int = calls.filter { !it.part }.ifEmpty { calls }.count { !ended(it.state) }
+ 
+     /** Whether a call in [state] rings (its screen offers Answer). */
++    fun acceptsRing(expected: String?, current: String?, state: Int): Boolean =
++        expected != null && expected == current && ringing(state)
++
+     fun ringing(state: Int) = state == STATE_RINGING || state == STATE_SIMULATED_RINGING
+ 
+     /** Whether a call in [state] is over. */
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
+index df08675..da314c5 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
-@@ -87,6 +87,9 @@
+@@ -43,7 +43,10 @@ class SimInCallService : InCallService() {
+     }
+ 
+     override fun onDestroy() {
+-        if (SimCallStore.service === this) SimCallStore.service = null
++        if (SimCallStore.service === this) {
++            SimCallNotifications.clear(this)
++            SimCallStore.service = null
++        }
+         super.onDestroy()
+     }
+ 
+@@ -87,6 +90,9 @@ object SimCallStore {
      var service: SimInCallService? = null
      /** The application context, from the first call (for the emergency window's record). */
      private var app: Context? = null
@@ -2033,7 +2104,7 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
      private val callbacks = HashMap<Call, Call.Callback>()
      private val listeners = LinkedHashSet<() -> Unit>()
      private val names = HashMap<String, String>()
-@@ -222,12 +225,13 @@
+@@ -222,12 +228,13 @@ object SimCallStore {
      fun added(context: Context, call: Call) {
          val app = context.applicationContext
          this.app = app
@@ -2049,14 +2120,14 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
              override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: List<Call>) = changed(app)
              // Merge: the calls merged become the conference's parts, and a part left alone a call again
              override fun onParentChanged(call: Call, parent: Call?) = changed(app)
-@@ -244,11 +248,59 @@
+@@ -244,11 +251,59 @@ object SimCallStore {
              SimHandoff.added(app, call, number(call), ringing, emergencyCallback(call) || emergency(app, call))
          } catch (_: Exception) { log("Call handoff unavailable") }
          changed(app)
 +        record(app, call)
          if (!ringing) SimCallActivity.open(app, false)
-+    }
-+
+     }
+ 
 +    // Write at connection as well as disconnect. A process exit can prevent the removal callback.
 +    private fun record(context: Context, call: Call, removed: Boolean = false) {
 +        if (call !in tokens || call.parent != null) return
@@ -2099,8 +2170,8 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
 +            for (i in 0 until keep.length()) next.put(keep.get(i))
 +            prefs.edit().clear().putString("history", next.toString()).apply()
 +        }.onFailure { log("Call end details unavailable") }
-     }
-
++    }
++
      fun removed(context: Context, call: Call) {
          val app = context.applicationContext
 +        record(app, call, true)
@@ -2109,9 +2180,27 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
          callbacks.remove(call)?.let { call.unregisterCallback(it) }
          calls.remove(call)
          SimHandoff.removed(app, call)
-@@ -310,9 +362,12 @@
+@@ -303,22 +358,26 @@ object SimCallStore {
      }
-
+ 
+     /** Answer the ringing call (the screen's Answer, the notification's), audio only. */
+-    fun answer() {
+-        val call = calls.firstOrNull { SimCallRules.ringing(state(it)) } ?: return
++    fun answer(expected: String) {
++        val call = current() ?: return
++        if (!SimCallRules.acceptsRing(expected, tokens[call], state(call))) return
+         call.answer(VideoProfile.STATE_AUDIO_ONLY)
+     }
+ 
+     /** Decline the ringing call, or answer it with [text] (`Call.reject(true, text)`); never an emergency callback. */
+     fun decline(text: String?) {
+-        val call = calls.firstOrNull { SimCallRules.ringing(state(it)) } ?: return
+-        if (emergencyCallback(call)) return
++        val call = current() ?: return
++        if (!SimCallRules.ringing(state(call)) || emergencyCallback(call)) return
+         call.reject(text != null, text)
+     }
+ 
      /** End the call shown: a conference whole, with all its parts. */
 -    fun end() {
 +    fun end(expected: String?, source: String) {
@@ -2122,12 +2211,20 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
 +        app?.let { record(it, call) }
 +        call.disconnect()
      }
-
+ 
      fun log(message: String) = Log.i(TAG, message)
-@@ -356,8 +411,9 @@
+@@ -357,13 +416,15 @@ object SimCallNotifications {
+         manager.createNotificationChannels(listOf(ring, ongoing))
+     }
+ 
+-    private fun activity(context: Context, code: Int, answer: Boolean): PendingIntent = PendingIntent.getActivity(
+-        context, code, SimCallActivity.intent(context, answer),
++    private fun activity(context: Context, call: Call, code: Int, answer: Boolean): PendingIntent = PendingIntent.getActivity(
++        context, code, SimCallActivity.intent(context, answer)
++            .setData(Uri.parse("sim-call://screen/$code/" + SimCallStore.token(call))),
          PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
      )
-
+ 
 -    private fun action(context: Context, code: Int, action: String): PendingIntent = PendingIntent.getBroadcast(
 -        context, code, Intent(context, SimCallActionReceiver::class.java).setAction(action),
 +    private fun action(context: Context, call: Call, code: Int, action: String): PendingIntent = PendingIntent.getBroadcast(
@@ -2135,22 +2232,194 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
 +            .setData(android.net.Uri.parse("sim-call://action/" + SimCallStore.token(call))),
          PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
      )
-
-@@ -400,7 +456,7 @@
+ 
+@@ -375,22 +436,39 @@ object SimCallNotifications {
+         false
+     }
+ 
++    private var postedId = 0
++    private var postedToken: String? = null
++
++    fun clear(context: Context) {
++        SimCallStore.service?.stopForeground(android.app.Service.STOP_FOREGROUND_REMOVE)
++        val manager = context.getSystemService(NotificationManager::class.java)
++        manager?.cancel(RING_ID)
++        manager?.cancel(ONGOING_ID)
++        postedId = 0
++        postedToken = null
++    }
++
+     private fun post(context: Context, call: Call?, initial: Boolean): Boolean {
+         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+         if (call == null || SimCallRules.ended(SimCallStore.state(call))) {
+-            manager.cancel(RING_ID)
+-            manager.cancel(ONGOING_ID)
++            clear(context)
+             return false
+         }
+         channels(context)
+         val ringing = SimCallRules.ringing(SimCallStore.state(call))
+-        manager.cancel(if (ringing) ONGOING_ID else RING_ID)
+-        if (!canNotify(context)) return false
+-        if (ringing && manager.getNotificationChannel(RING)?.importance == NotificationManager.IMPORTANCE_NONE) return false
++        val id = if (ringing) RING_ID else ONGOING_ID
++        val token = SimCallStore.token(call)
++        val channel = if (ringing) RING else ONGOING
++        if (!canNotify(context) || manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) {
++            clear(context)
++            return false
++        }
++        // A waiting call must alert again even if the previous notification was quiet.
++        if (postedId != id || postedToken != token) clear(context)
+         val who = if (initial) SimCallRules.shown(call.details?.callerDisplayName, SimCallStore.number(call),
+             context.getString(R.string.simdialer_withheld)) else SimCallStore.who(context, call)
+         val person = Person.Builder().setName(who).setImportant(true).build()
+-        val open = activity(context, 1, false)
++        val open = activity(context, call, 1, false)
+         val state = SimCallStore.state(call)
+         val builder = if (SimCallRules.ringing(state)) {
+             val ring = NotificationCompat.Builder(context, RING)
+@@ -400,13 +478,14 @@ object SimCallNotifications {
+                 .setOngoing(true)
+                 .setContentIntent(open)
+                 .setOnlyAlertOnce(true)
+-            if (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()) ring.setFullScreenIntent(open, true)
++            // Android chooses the lock screen or an expanded heads-up alert, including when full-screen access is off.
++            ring.setFullScreenIntent(activity(context, call, 5, false), true)
+             if (SimCallStore.emergencyCallback(call)) {
+                 // an emergency callback: Answer only
                  ring.setContentTitle(who).setContentText(context.getString(R.string.simdialer_emergency_callback))
-                     .addAction(0, context.getString(R.string.simdialer_answer), activity(context, 2, true))
+-                    .addAction(0, context.getString(R.string.simdialer_answer), activity(context, 2, true))
++                    .addAction(0, context.getString(R.string.simdialer_answer), activity(context, call, 2, true))
              } else {
 -                ring.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, action(context, 3, SimCallActionReceiver.DECLINE), activity(context, 2, true)))
-+                ring.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, action(context, call, 3, SimCallActionReceiver.DECLINE), activity(context, 2, true)))
++                ring.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, action(context, call, 3, SimCallActionReceiver.DECLINE), activity(context, call, 2, true)))
              }
          } else {
              val connect = call.details?.connectTimeMillis ?: 0L
-@@ -414,7 +470,7 @@
+@@ -416,13 +495,31 @@ object SimCallNotifications {
+                 .setOngoing(true)
+                 .setOnlyAlertOnce(true)
+                 .setContentTitle(who)
++                .setStyle(NotificationCompat.CallStyle.forOngoingCall(person, action(context, call, 4, SimCallActionReceiver.END)))
+                 .setContentText(context.getString(if (state == SimCallRules.STATE_HOLDING) R.string.simdialer_on_hold else R.string.simdialer_on_a_call))
                  .setUsesChronometer(connect > 0)
                  .setWhen(if (connect > 0) connect else System.currentTimeMillis())
                  .setContentIntent(open)
 -                .addAction(0, context.getString(R.string.simdialer_end), action(context, 4, SimCallActionReceiver.END))
-+                .addAction(0, context.getString(R.string.simdialer_end), action(context, call, 4, SimCallActionReceiver.END))
          }
-         manager.notify(if (ringing) RING_ID else ONGOING_ID, builder.build())
+-        manager.notify(if (ringing) RING_ID else ONGOING_ID, builder.build())
++        val publicView = NotificationCompat.Builder(context, channel)
++            .setSmallIcon(android.R.drawable.sym_action_call)
++            .setCategory(NotificationCompat.CATEGORY_CALL)
++            .setContentTitle(context.getString(if (ringing) R.string.simdialer_incoming else R.string.simdialer_on_a_call))
++            .setContentIntent(open)
++            .build()
++        val notification = builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
++            .setPublicVersion(publicView)
++            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
++            .build()
++        val service = SimCallStore.service
++        val promoted = service != null && runCatching {
++            if (Build.VERSION.SDK_INT >= 29) {
++                service.startForeground(id, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
++            } else service.startForeground(id, notification)
++        }.isSuccess
++        if (!promoted) manager.notify(id, notification)
++        postedId = id
++        postedToken = token
          return true
+     }
+ }
+diff --git a/crates/tauri-plugin-sim-dialer/android/src/test/java/org/moqui/simdialer/IncomingNotificationTest.java b/crates/tauri-plugin-sim-dialer/android/src/test/java/org/moqui/simdialer/IncomingNotificationTest.java
+new file mode 100644
+index 0000000..ed1468f
+--- /dev/null
++++ b/crates/tauri-plugin-sim-dialer/android/src/test/java/org/moqui/simdialer/IncomingNotificationTest.java
+@@ -0,0 +1,86 @@
++package org.moqui.simdialer;
++
++import android.app.Application;
++import android.app.Notification;
++import android.app.NotificationManager;
++import android.telecom.Call;
++import java.util.Map;
++import org.junit.*;
++import org.junit.runner.RunWith;
++import org.robolectric.*;
++import org.robolectric.annotation.Config;
++import org.robolectric.util.ReflectionHelpers;
++import static org.junit.Assert.*;
++import static org.robolectric.shadow.api.Shadow.extract;
++import org.robolectric.shadows.*;
++
++@RunWith(RobolectricTestRunner.class)
++@Config(sdk = 34)
++public class IncomingNotificationTest {
++    Application app;
++    NotificationManager manager;
++    final SimCallNotifications notifications = SimCallNotifications.INSTANCE;
++    final SimCallStore store = SimCallStore.INSTANCE;
++    @Before public void setup() {
++        app = RuntimeEnvironment.getApplication();
++        ((ShadowApplication)extract(app)).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
++        manager = app.getSystemService(NotificationManager.class);
++        ((ShadowNotificationManager)extract(manager)).setNotificationsEnabled(true);
++    }
++    private Call call(String token, int state) {
++        Call c = org.robolectric.shadow.api.Shadow.newInstanceOf(Call.class);
++        Call.Details details = org.robolectric.shadow.api.Shadow.newInstanceOf(Call.Details.class);
++        ReflectionHelpers.setField(details,"mState",state);
++        ReflectionHelpers.setField(details,"mCallerDisplayName","Synthetic caller");
++        ReflectionHelpers.setField(c,"mDetails",details);
++        Map<Call,String> tokens = ReflectionHelpers.getField(store,"tokens");
++        tokens.put(c,token);
++        return c;
++    }
++    @After public void cleanup() {
++        notifications.clear(app);
++        store.setService(null);
++        ((Map<?,?>)ReflectionHelpers.getField(store,"tokens")).clear();
++    }
++    @Test public void waitingCallReplacesOngoingAndClearsOnDisconnect() {
++        SimInCallService service = Robolectric.buildService(SimInCallService.class).create().get();
++        assertTrue(notifications.show(app,call("first",4),true));
++        assertEquals(7310,((ShadowService)extract(service)).getLastForegroundNotificationId());
++        assertTrue(notifications.show(app,call("second",2),true));
++        assertEquals(7311,((ShadowService)extract(service)).getLastForegroundNotificationId());
++        Notification n = ((ShadowService)extract(service)).getLastForegroundNotification();
++        assertEquals("sim-calls-ring", n.getChannelId());
++        assertEquals(Notification.CATEGORY_CALL,n.category);
++        assertEquals(NotificationManager.IMPORTANCE_HIGH,manager.getNotificationChannel(n.getChannelId()).getImportance());
++        assertNotNull(n.fullScreenIntent);
++        assertNotEquals(n.contentIntent,n.fullScreenIntent);
++        assertEquals(2,n.actions.length);
++        assertEquals(Notification.VISIBILITY_PRIVATE,n.visibility);
++        assertNotNull(n.publicVersion);
++        assertFalse(n.publicVersion.extras.toString().contains("Synthetic caller"));
++        assertTrue(notifications.show(app,call("second",4),true));
++        assertEquals(7310,((ShadowService)extract(service)).getLastForegroundNotificationId());
++        assertFalse(notifications.show(app,null,false));
++        assertTrue(((ShadowService)extract(service)).isForegroundStopped());
++        assertEquals(0,manager.getActiveNotifications().length);
++    }
++    @Test public void emergencyCallbackOffersOnlyAnswer() {
++        Call incoming = call("emergency",Call.STATE_RINGING);
++        ReflectionHelpers.setField(incoming.getDetails(),"mCallProperties",Call.Details.PROPERTY_EMERGENCY_CALLBACK_MODE);
++        assertTrue(notifications.show(app,incoming,true));
++        Notification n = ((ShadowNotificationManager)extract(manager)).getNotification(7311);
++        assertEquals(1,n.actions.length);
++        assertEquals(app.getString(R.string.simdialer_answer),n.actions[0].title);
++    }
++    @Test public void fallbackAndRevocation() {
++        assertTrue(notifications.show(app,call("one",2),true));
++        Notification first = ((ShadowNotificationManager)extract(manager)).getNotification(7311);
++        assertNotNull(first.fullScreenIntent);
++        assertTrue(notifications.show(app,call("two",2),true));
++        Notification second = ((ShadowNotificationManager)extract(manager)).getNotification(7311);
++        for(int i=0;i<2;i++) assertNotEquals(first.actions[i].actionIntent,second.actions[i].actionIntent);
++        ((ShadowNotificationManager)extract(manager)).setNotificationsEnabled(false);
++        assertFalse(notifications.show(app,call("third",2),true));
++        assertEquals(0,manager.getActiveNotifications().length);
++    }
++}
