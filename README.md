@@ -3,7 +3,8 @@
 > **In development, and not ready for production.** The full notice is at the top of the
 > [mr-moqui README](https://github.com/moqui/mr-moqui#readme).
 
-One Android app for [MR Moqui](https://github.com/moqui/mr-moqui). Install MR Phone for all three tabs.
+MR Phone brings calls, messages and contacts together in one polished Android app.
+Use your SIM for calls and texts, make internet calls through SIP, or message people through any chat provider your [MR Moqui](https://github.com/moqui/mr-moqui) server supports.
 [Set up your server, SIM, Google Messages and JMP](SETUP.md).
 
 - **Chats** lists conversations from connected accounts. Open a chat to add media, voice notes, a contact card or a GIF.
@@ -19,6 +20,8 @@ Live calls require a configured provider. Test call quality and carrier fallback
 
 It builds on the framework's BasicComms (chat, calls, SMS, SIP, encrypted rooms) and on
 [Mantle](https://github.com/moqui/mr-mantle).
+
+[Android guide](docs/Android.md) · Installation, first use and troubleshooting
 
 ## Contents
 
