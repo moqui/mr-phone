@@ -567,11 +567,11 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                         else if (issue == SetupIssue.NUMBER && usedNumber)
                             "The server couldn’t confirm your number. Check the mobile data SIM."
                         else issue.description
-                    val hint = if (issue in setOf(SetupIssue.PROFILE, SetupIssue.DISABLED)) "" else networkHint()
+                    val hint = if (issue in setOf(SetupIssue.PROFILE, SetupIssue.DISABLED, SetupIssue.NO_INDEPENDENT_IMS, SetupIssue.NO_IMS_APP, SetupIssue.NO_IMS_ACCOUNT, SetupIssue.NO_IMS_REF, SetupIssue.NO_IMS)) "" else networkHint()
                     welcome(panel, "Chats", "RCS isn’t connected", listOf(detail, hint).filter { it.isNotEmpty() }.joinToString("\n\n"),
                         primary(if (requestedPeer != null) "Return to conversation" else "Back to chats") { backToChats() },
                         if (offer) button("Try with my number") { numberDialog() }
-                        else if (issue in setOf(SetupIssue.EXPIRED, SetupIssue.TIMEOUT, SetupIssue.NO_DOCUMENT, SetupIssue.NO_IMS, SetupIssue.NO_RCS))
+                        else if (issue in setOf(SetupIssue.EXPIRED, SetupIssue.TIMEOUT, SetupIssue.NO_DOCUMENT, SetupIssue.NO_IMS, SetupIssue.NO_INDEPENDENT_IMS, SetupIssue.NO_IMS_APP, SetupIssue.NO_IMS_ACCOUNT, SetupIssue.NO_IMS_REF, SetupIssue.NO_RCS))
                             button("Try again") { if (usedNumber) numberDialog() else connectSim() }
                         else button("Mobile network settings") { open(android.content.Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) },
                         "Use More to retry setup or choose your default messaging app.")
