@@ -129,7 +129,7 @@ class PhoneHomeActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(saved)
         IssueReport.initialize(this)
-        tab = saved?.getString("tab")?.takeIf { it in PAGES } ?: HOME
+        tab = if (intent.action == "org.moqui.phone.SHOW_CHATS") "Chats" else saved?.getString("tab")?.takeIf { it in PAGES } ?: HOME
         digits = saved?.getString("digits").orEmpty()
         messages = PhoneInbox(this)
         body = box().apply { gravity = Gravity.TOP }

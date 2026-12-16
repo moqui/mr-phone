@@ -54,6 +54,10 @@ with zipfile.ZipFile(args.apk) as apk:
         if (library in files) != args.rcs:
             raise SystemExit("Unexpected RCS JNI packaging")
         if args.rcs:
+            for entry in ("org.moqui.mobile.RcsRestoreReceiver", "android.permission.RECEIVE_BOOT_COMPLETED",
+                          "android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED"):
+                if f'"{entry}"' not in manifest:
+                    raise SystemExit(f"Missing RCS recovery manifest entry {entry}")
             so = apk.read(library)
             source = (Path(__file__).resolve().parents[1] / "rcs/RcsNative.kt").read_text()
             for method in re.findall(r"external fun (\w+)", source):

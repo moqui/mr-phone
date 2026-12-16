@@ -41,7 +41,12 @@ Install the ARM64 APK through [Obtainium](https://github.com/moqui/mr-phone/rele
   Hold a local SMS or MMS and choose **Star message**. Find it under **Search messages → Starred**.
   Use **Chat options → Settings → Message notifications** to allow Android alerts.
   The default SMS app receives SMS and MMS in the background. Direct RCS alerts depend on a running client and live carrier connection.
-  Force-stop, process termination, network loss or a reboot can interrupt RCS. Open Chats to reconnect.
+  Select **Receive in background** to keep a visible connection notification. Allow Android notifications.
+  The listener tries to reconnect after a network change, an app update or the first unlock after reboot.
+  Select **Stop background connection** to cancel automatic recovery. After a force-stop, open Chats again.
+  Keep the original data SIM active. A different SIM requires separate setup.
+  A missing send result becomes **Delivery unknown**. Check with the recipient before sending again.
+  The app does not retry messages or switch to SMS automatically. Replay detection needs a carrier message reference.
 - Open **Keypad** to enter a number. Until you change defaults, **Call** opens your current dialer.
 - Open **Contacts → Show my contacts**. Allow access to Android Contacts.
   MR Phone reads names and numbers directly. It does not copy them to your server.

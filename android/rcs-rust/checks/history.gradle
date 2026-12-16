@@ -1,0 +1,6 @@
+// Add the archive tests to the Android application test suite without packaging them.
+allprojects { project ->
+    project.plugins.withId("com.android.application") {
+        project.android.sourceSets.test.java.srcDir(new File(System.getenv("MR_PHONE_NATIVE"), "../rcs-rust/checks"))
+    }
+}
