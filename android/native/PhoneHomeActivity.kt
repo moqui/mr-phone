@@ -123,6 +123,7 @@ class PhoneHomeActivity : ComponentActivity() {
     override fun onCreate(saved: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(saved)
+        IssueReport.initialize(this)
         tab = saved?.getString("tab")?.takeIf { it in PAGES } ?: HOME
         digits = saved?.getString("digits").orEmpty()
         messages = PhoneInbox(this)

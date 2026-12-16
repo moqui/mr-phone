@@ -8452,13 +8452,19 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
          if (calls.isEmpty()) SimAudio.reset()
          changed(app)
      }
-@@ -249,9 +261,19 @@
+@@ -249,9 +261,25 @@
          for (listener in listeners.toList()) listener()
      }
  
 +    private var fallbackCall: Call? = null
 +    private fun alert(context: Context, call: Call?, initial: Boolean = false) {
 +        val shown = SimCallNotifications.show(context, call, initial)
++        if (initial && call != null && SimCallRules.ringing(state(call))) {
++            runCatching {
++                val reporter = Class.forName("org.moqui.mobile.IssueReport")
++                reporter.getMethod("trace", String::class.java).invoke(null, if (shown) "S01" else "S03")
++            }
++        }
 +        if (call == null || !SimCallRules.ringing(state(call))) fallbackCall = null
 +        else if (!shown && fallbackCall !== call) {
 +            fallbackCall = call
