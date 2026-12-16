@@ -2423,3 +2423,103 @@ index 0000000..ed1468f
 +        assertEquals(0,manager.getActiveNotifications().length);
 +    }
 +}
+diff --git a/crates/moqui-mobile/gen/android/app/build.gradle.kts b/crates/moqui-mobile/gen/android/app/build.gradle.kts
+--- a/crates/moqui-mobile/gen/android/app/build.gradle.kts
++++ b/crates/moqui-mobile/gen/android/app/build.gradle.kts
+@@ -110,6 +110,7 @@
+ }
+ 
+ android {
++    testOptions.unitTests.isIncludeAndroidResources = true
+     if (releaseKeystore != null) {
+         signingConfigs {
+             create("release") {
+@@ -244,6 +245,7 @@
+         implementation("com.google.firebase:firebase-installations")
+     }
+     testImplementation("junit:junit:4.13.2")
++    testImplementation("org.robolectric:robolectric:4.14.1")
+     androidTestImplementation("androidx.test.ext:junit:1.1.4")
+     androidTestImplementation("androidx.test:runner:1.5.2")
+     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
+diff --git a/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/PhoneLayoutTest.java b/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/PhoneLayoutTest.java
+new file mode 100644
+--- /dev/null
++++ b/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/PhoneLayoutTest.java
+@@ -0,0 +1,76 @@
++package org.moqui.mobile;
++
++import android.view.*;
++import android.widget.*;
++import android.graphics.*;
++import org.junit.*;
++import org.junit.runner.RunWith;
++import org.robolectric.*;
++import org.robolectric.annotation.*;
++import static org.junit.Assert.*;
++
++@RunWith(RobolectricTestRunner.class)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@Config(sdk=34,qualifiers="w360dp-h760dp-mdpi")
++public class PhoneLayoutTest {
++    private static View find(View v, String description) {
++        if (description.equals(v.getContentDescription())) return v;
++        if (v instanceof ViewGroup) {
++            ViewGroup group=(ViewGroup)v;
++            for(int i=0;i<group.getChildCount();i++) {
++                View match=find(group.getChildAt(i),description);
++                if(match!=null) return match;
++            }
++        }
++        return null;
++    }
++    @Test public void pages() throws Exception { walk(360,760); }
++    @Test @Config(qualifiers="w320dp-h600dp-night-mdpi")
++    public void compact() throws Exception { walk(320,600); }
++    @Test public void initialsResetOnRowReuse() {
++        try (org.robolectric.android.controller.ActivityController<PhoneHomeActivity> lifecycle=Robolectric.buildActivity(PhoneHomeActivity.class).setup()) {
++            PhoneHomeActivity host=lifecycle.get();
++            TextView avatar=PhoneStyleKt.avatar(host,"Jordan Lee");
++            assertEquals("JL",avatar.getText().toString());
++            PhoneStyleKt.paintAvatar(host,avatar,"+1 555 0100");
++            assertEquals("",avatar.getText().toString());
++            assertNotNull(avatar.getForeground());
++            PhoneStyleKt.paintAvatar(host,avatar,"Ari");
++            assertEquals("A",avatar.getText().toString());
++            assertNull(avatar.getForeground());
++        }
++    }
++    private void walk(int w,int h) throws Exception {
++        try (org.robolectric.android.controller.ActivityController<PhoneHomeActivity> lifecycle=Robolectric.buildActivity(PhoneHomeActivity.class).setup()) {
++            PhoneHomeActivity host=lifecycle.get();
++            View root=((ViewGroup)host.findViewById(android.R.id.content)).getChildAt(0);
++            for(String page:new String[]{"Chats","Keypad","Calls","Contacts"}){
++                assertTrue(find(root,page).performClick());
++                root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
++                root.layout(0,0,w,h);
++                View tab=find(root,page);
++                TextView caption=(TextView)((ViewGroup)tab).getChildAt(1);
++                assertTrue(caption.getHeight()>0);
++                assertEquals(page,caption.getText().toString());
++                assertTrue(caption.getBottom()<=tab.getHeight());
++                assertNotNull(find(root,page.equals("Chats")?"Chat options":"More options"));
++                assertTrue(tab.isSelected());
++                assertTrue(tab.getHeight()>=host.dp(48));
++                assertTrue(tab.getWidth()>=host.dp(48));
++                if(page.equals("Keypad")){
++                    View zero=find(root,"0, hold for plus");
++                    assertTrue(zero.getHeight()>=host.dp(48));
++                    assertTrue(zero.performLongClick());
++                    assertEquals("+",((EditText)find(root,"Phone number")).getText().toString());
++                    assertTrue(find(root,"Delete").performClick());
++                    assertEquals("",((EditText)find(root,"Phone number")).getText().toString());
++                }
++                root.getViewTreeObserver().dispatchOnPreDraw();
++                Bitmap bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
++                root.draw(new Canvas(bitmap));
++                assertEquals(host.getPaper(),bitmap.getPixel(1,1));
++                bitmap.recycle();
++            }
++        }
++    }
++}

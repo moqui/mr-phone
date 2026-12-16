@@ -1,6 +1,5 @@
 package org.moqui.mobile
 
-import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
@@ -13,7 +12,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.OvalShape
@@ -21,7 +19,6 @@ import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -193,7 +190,7 @@ class Glyph(private val symbol: String, tint: Int, private val size: Int) : Draw
     }
 }
 
-/** Avatar tones from the MR Phone contact icons. White initials meet 4.5:1 on each, in light and dark. */
+/** Use dark ink on pale discs and light ink on shaded discs. */
 private val tones = intArrayOf(0xFF85313C.toInt(), 0xFF4E3A6B.toInt(), 0xFF2F4A7A.toInt(),
     0xFF24605F.toInt(), 0xFF7A3B2E.toInt(), 0xFF6E5414.toInt())
 
@@ -221,40 +218,6 @@ fun PhoneHomeActivity.icon(symbol: String, description: String, tint: Int = ink,
 }
 fun PhoneHomeActivity.iconSize() = LinearLayout.LayoutParams(dp(48), dp(48))
 
-/**
- * A title bar with its title on the true center line of the bar. Each side reserves the width of the wider side,
- * so one action on the right does not push the title off center. Start and end follow the layout direction.
- */
-class CenterBar(context: Context, private val lead: View, private val title: View, private val trail: View) : ViewGroup(context) {
-    init { addView(lead); addView(title); addView(trail) }
-    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val width = View.MeasureSpec.getSize(widthSpec)
-        val room = (width - paddingLeft - paddingRight).coerceAtLeast(0)
-        val loose = View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.AT_MOST)
-        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        lead.measure(loose, free)
-        trail.measure(loose, free)
-        val side = maxOf(lead.measuredWidth, trail.measuredWidth)
-        title.measure(View.MeasureSpec.makeMeasureSpec((room - 2 * side).coerceAtLeast(0), View.MeasureSpec.EXACTLY), free)
-        val height = maxOf(lead.measuredHeight, title.measuredHeight, trail.measuredHeight) + paddingTop + paddingBottom
-        setMeasuredDimension(width, View.resolveSize(maxOf(height, suggestedMinimumHeight), heightSpec))
-    }
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val w = r - l
-        val h = b - t
-        val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
-        val start = if (rtl) trail else lead
-        val end = if (rtl) lead else trail
-        fun place(v: View, x: Int) {
-            val y = paddingTop + (h - paddingTop - paddingBottom - v.measuredHeight) / 2
-            v.layout(x, y, x + v.measuredWidth, y + v.measuredHeight)
-        }
-        place(start, paddingLeft)
-        place(end, w - paddingRight - end.measuredWidth)
-        place(title, paddingLeft + (w - paddingLeft - paddingRight - title.measuredWidth) / 2)
-    }
-}
-
 /** A row of bar actions. Icon buttons keep their 48dp touch size. */
 private fun PhoneHomeActivity.slot(actions: Array<out View>) = box(false).apply {
     actions.forEach { addView(it, if (it is ImageButton) iconSize() else LinearLayout.LayoutParams(-2, -2)) }
@@ -271,13 +234,23 @@ private fun PhoneHomeActivity.barTitle(text: String, sp: Int) = label(text, sp).
     androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
 }
 
-/** Page title bar: an optional start action, the centered title, then the end actions. */
 fun PhoneHomeActivity.reportMenu() = IssueReport.menu(this).apply { setTextColor(ink) }
 
-fun PhoneHomeActivity.topBar(title: String, vararg actions: View, lead: View? = null): View =
-    CenterBar(this, slot(if (lead == null) emptyArray<View>() else arrayOf(lead)), barTitle(title, 22), slot(actions)).apply {
-        minimumHeight = dp(64)
-    }
+/** Use the space left by the actual actions. Keep the full title available to screen readers. */
+fun PhoneHomeActivity.topBar(title: String, vararg actions: View, lead: View? = null): View = box(false).apply {
+    minimumHeight = dp(if (lead == null) 66 else 56)
+    if (lead != null) addView(lead, iconSize())
+    addView(barTitle(title, if (lead == null) 31 else 21).apply {
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        setPaddingRelative(dp(if (lead == null) 10 else 2), 0, dp(4), 0)
+        if (lead == null) {
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            letterSpacing = -.035f
+        }
+        tooltipText = title
+    }, flex())
+    addView(slot(actions), LinearLayout.LayoutParams(-2, -2))
+}
 
 /** Give the contact all space between Back and the actions, including on small screens. */
 fun PhoneHomeActivity.threadBar(name: String, back: () -> Unit, vararg actions: View): View = box(false).apply {
@@ -298,12 +271,12 @@ fun PhoneHomeActivity.threadBar(name: String, back: () -> Unit, vararg actions: 
 
 fun PhoneHomeActivity.nav(name: String, active: Boolean, action: () -> Unit) = box().apply {
     gravity = Gravity.CENTER
-    setPadding(0, dp(10), 0, dp(12))
+    setPadding(0, dp(8), 0, dp(9))
     addView(box(false).apply {
         gravity = Gravity.CENTER
-        background = pill(if (active) selected else Color.TRANSPARENT, 16)
-        addView(glyph(name, if (active) accent else muted), LinearLayout.LayoutParams(dp(24), dp(24)))
-    }, LinearLayout.LayoutParams(dp(64), dp(32)))
+        background = pill(if (active) accent else Color.TRANSPARENT, 16)
+        addView(glyph(name, if (active) onAccent else muted), LinearLayout.LayoutParams(dp(24), dp(24)))
+    }, LinearLayout.LayoutParams(dp(54), dp(32)))
     addView(label(name, 12, if (active) ink else muted).apply {
         gravity = Gravity.CENTER
         setPadding(0, dp(4), 0, 0)
@@ -328,12 +301,12 @@ fun PhoneHomeActivity.primary(title: String, action: () -> Unit) = button(title,
 /** One segment of a switch. A selected segment shows its state in color and to screen readers. */
 fun PhoneHomeActivity.chip(title: String, on: Boolean, action: () -> Unit) = label(title, 14, if (on) accent else muted).apply {
     gravity = Gravity.CENTER
-    minHeight = dp(36)
-    minWidth = dp(104)
+    minHeight = dp(48)
+    minWidth = dp(76)
     setPadding(dp(16), 0, dp(16), 0)
     setSingleLine()
     typeface = Typeface.create("sans-serif-medium", if (on) Typeface.BOLD else Typeface.NORMAL)
-    background = ripple(pill(if (on) selected else Color.TRANSPARENT, 18), pill(Color.BLACK, 18))
+    background = ripple(pill(if (on) paper else Color.TRANSPARENT, 23), pill(Color.BLACK, 23))
     isSelected = on
     isFocusable = true
     isClickable = true
@@ -345,14 +318,17 @@ fun PhoneHomeActivity.chipRow(vararg chips: View) = box(false).apply {
     gravity = Gravity.CENTER
     setPadding(0, dp(2), 0, dp(12))
     addView(box(false).apply {
-        background = pill(soft, 22)
+        background = pill(soft, 28)
         setPadding(dp(4), dp(4), dp(4), dp(4))
-        chips.forEach { addView(it, LinearLayout.LayoutParams(-2, -2)) }
-    }, LinearLayout.LayoutParams(-2, -2))
+        chips.forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+    }, LinearLayout.LayoutParams(-1, -2))
 }
 
 /** A search field with its icon. */
 fun PhoneHomeActivity.search(hintText: String) = field(hintText).apply {
+    background = pill(soft, 17)
+    setPaddingRelative(dp(16), dp(11), dp(16), dp(11))
+    minimumHeight = dp(48)
     setCompoundDrawablesRelativeWithIntrinsicBounds(glyphDrawable("Search", muted, 20), null, null, null)
     compoundDrawablePadding = dp(12)
     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -370,22 +346,42 @@ fun PhoneHomeActivity.notice(text: String, actionText: String, action: () -> Uni
 /** First use and empty states: an emblem, what this place does, and the one action that fills it. */
 fun PhoneHomeActivity.welcome(parent: LinearLayout, symbol: String, heading: String, detail: String, action: View, other: View? = null, note: String? = null) {
     val compact = resources.configuration.screenHeightDp < 640
-    val width = minOf(resources.displayMetrics.widthPixels - dp(48), dp(380))
-    val emblem = dp(if (compact) 80 else 108)
-    // The emblem is a finger plate: a brass ring around a rose disc, from the rotary dial in the app icon.
-    val plate = LayerDrawable(arrayOf(
-        GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(dp(1), (brass and 0x00ffffff) or 0x8C000000.toInt()) },
-        InsetDrawable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(selected) }, dp(7))
-    ))
+    val width = dp((resources.configuration.screenWidthDp - 48).coerceIn(160, 380))
+    val emblem = dp(if (compact) 90 else 128)
+    // Ten cutouts and a brass stop echo the rotary dial on the launcher.
+    val plate = object : Drawable() {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun draw(canvas: Canvas) {
+            val radius = bounds.width() / 2f
+            val x = bounds.exactCenterX()
+            val y = bounds.exactCenterY()
+            fill.color = accent
+            canvas.drawCircle(x, y, radius, fill)
+            fill.color = paper
+            canvas.drawCircle(x, y, radius * .55f, fill)
+            for (i in 0..9) {
+                val angle = Math.toRadians(12.0 - i * 30.0)
+                canvas.drawCircle(x + cos(angle).toFloat() * radius * .775f,
+                    y + sin(angle).toFloat() * radius * .775f, radius * .115f, fill)
+            }
+            fill.color = brass
+            canvas.drawArc(RectF(x-radius*.82f,y-radius*.82f,x+radius*.82f,y+radius*.82f),37f,29f,true,fill)
+            fill.color = paper
+            canvas.drawCircle(x, y, radius * .55f, fill)
+        }
+        override fun setAlpha(alpha: Int) { fill.alpha = alpha; invalidateSelf() }
+        override fun setColorFilter(filter: ColorFilter?) { fill.colorFilter = filter; invalidateSelf() }
+        @Deprecated("Drawable API") override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
     val column = box().apply {
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(0, dp(if (compact) 12 else 24), 0, dp(if (compact) 16 else 32))
         addView(box(false).apply {
             gravity = Gravity.CENTER
             background = plate
-            addView(glyph(symbol, accent), LinearLayout.LayoutParams(emblem * 2 / 5, emblem * 2 / 5))
+            addView(glyph(if (symbol == "Dial") "Calls" else symbol, accent), LinearLayout.LayoutParams(emblem * 2 / 5, emblem * 2 / 5))
         }, LinearLayout.LayoutParams(emblem, emblem).apply { bottomMargin = dp(if (compact) 18 else 28) })
-        addView(label(heading, if (compact) 22 else 26).apply {
+        addView(label(heading, if (compact) 23 else 28).apply {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(10))
             letterSpacing = -.015f
@@ -434,11 +430,20 @@ fun PhoneHomeActivity.avatar(name: String): TextView = label("", 17, Color.WHITE
     paintAvatar(this, name)
 }
 fun PhoneHomeActivity.paintAvatar(view: TextView, name: String) {
-    val first = name.trim().firstOrNull()
+    val clean = name.trim()
+    val first = clean.firstOrNull()
     val letter = first != null && first.isLetter()
-    view.text = if (letter) first.toString().uppercase() else ""
-    view.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (letter) tone(name) else muted) }
-    view.foreground = if (letter) null else InsetDrawable(glyphDrawable("Person", Color.WHITE), dp(9))
+    view.text = if (letter) {
+        val last = clean.substringAfterLast(' ').firstOrNull()
+        first.toString().uppercase() + if (' ' in clean && last != null && last.isLetter()) last.toString().uppercase() else ""
+    } else ""
+    val tint = if (letter) tone(name) else muted
+    val base = androidx.core.graphics.ColorUtils.blendARGB(paper, tint, if (Color.red(paper) > 128) .14f else .52f)
+    view.setTextColor(if (Color.red(paper) > 128) tint else ink)
+    view.setSingleLine()
+    view.textSize = if (view.text.length > 1) 14f else 17f
+    view.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(base) }
+    view.foreground = if (letter) null else InsetDrawable(glyphDrawable("Person", muted), dp(9))
 }
 
 /** One message line for the bubble list. */
@@ -567,10 +572,10 @@ fun PhoneHomeActivity.chatRow(title: String, preview: String, time: String, acti
     isFocusable = true
     isClickable = true
     setOnClickListener { action() }
-    addView(avatar(title), LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(14) })
+    addView(avatar(title), LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(14) })
     addView(box().apply {
         addView(box(false).apply {
-            addView(label(title, 16).apply {
+            addView(label(title, 17).apply {
                 setPadding(0, 0, 0, 0)
                 setSingleLine()
                 ellipsize = TextUtils.TruncateAt.END
@@ -581,6 +586,7 @@ fun PhoneHomeActivity.chatRow(title: String, preview: String, time: String, acti
         if (preview.isNotBlank()) addView(label(preview, 14, muted).apply {
             setPadding(0, dp(2), 0, 0)
             maxLines = 2
+            setLineSpacing(dp(1).toFloat(), 1f)
             ellipsize = TextUtils.TruncateAt.END
         }, size())
     }, flex())
@@ -593,12 +599,12 @@ fun PhoneHomeActivity.chatRow(title: String, preview: String, time: String, acti
 fun PhoneHomeActivity.chatsTop(panel: LinearLayout, onDesktop: Boolean, toPhone: () -> Unit, toDesktop: () -> Unit, vararg actions: View) {
     val mr = button("MR chats") { server() }.apply {
         textSize = 14f
-        minimumHeight = dp(40)
-        minHeight = dp(40)
+        minimumHeight = dp(48)
+        minHeight = dp(48)
         setPadding(dp(14), 0, dp(14), 0)
         contentDescription = "Open MR chats on your server"
     }
-    panel.addView(topBar("Chats", *actions, lead = mr), size())
+    panel.addView(topBar("Chats", mr, *actions), size())
     panel.addView(chipRow(
         chip("On this phone", !onDesktop) { if (onDesktop) toPhone() },
         chip("Desktop", onDesktop) { if (!onDesktop) toDesktop() }

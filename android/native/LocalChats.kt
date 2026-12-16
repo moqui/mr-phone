@@ -296,8 +296,8 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                     getPreferences(0).edit().putBoolean("askedSms", true).apply()
                     requestPermissions(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS), 71)
                 }
-                if (!asked) ask()
-                welcome(panel, "Chats", "Your messages", "Read texts from this phone. Your default messaging app stays the same.",
+                // Ask after the user chooses to display texts.
+                welcome(panel, "Chats", "Your conversations", "Read texts from this phone without changing your default messaging app.",
                     primary(if (blocked) "Allow SMS in Settings" else "Show messages") {
                         if (blocked) settings() else ask()
                     }, if (rcs == null) null else button("Set up RCS") { setupRcs() })
@@ -336,8 +336,28 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         if (renderRows == null) render()
         load()
     }
+    private var rcsStatus: TextView? = null
+    private fun chatHeading() = with(host) {
+        val actions = mutableListOf<View>()
+        if (rcs != null && (rcs.linked || rcs.setupNotice != null)) {
+            rcsStatus = button("") { setupRcs() }.apply {
+                textSize = 13f
+                setPaddingRelative(dp(12), 0, dp(12), 0)
+                maxWidth = dp(132)
+                maxLines = 2
+            }
+            actions.add(requireNotNull(rcsStatus))
+        } else rcsStatus = null
+        actions.add(icon("More", "Chat options") {}.apply { setOnClickListener { options(it) } })
+        topBar("Chats", *actions.toTypedArray())
+    }
     private var setupBanner: View? = null
     private fun refreshSetupNotice() {
+        rcsStatus?.apply {
+            text = if (rcs?.registered == true) "RCS online" else "RCS offline"
+            contentDescription = "$text. Open RCS settings"
+            setTextColor(if (rcs?.registered == true) host.accent else host.muted)
+        }
         setupBanner?.let { panel.removeView(it) }
         setupBanner = null
         val notice = rcs?.setupNotice ?: return
@@ -349,6 +369,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         routeUpdate = null
         panel.removeAllViews()
         val target = peer
+        rcsStatus = null
         if (target == null) inbox() else thread(target)
         refreshSetupNotice()
     }
@@ -483,7 +504,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
     private fun inbox(): Unit = with(host) {
         val search = search(if (picking) "Name or phone number" else "Search messages")
         if (picking) panel.addView(topBar(if (forwardText == null) "New chat" else "Forward to", reportMenu(), lead = icon("Back", "Back to chats") { back() }), size())
-        else panel.addView(topBar("Chats", icon("More", "Chat options") {}.apply { setOnClickListener { options(it) } }), size())
+        else panel.addView(chatHeading(), size())
         panel.addView(search, size())
         if (picking && allowed(Manifest.permission.READ_SMS)) panel.addView(button("Create group") { groupPicker() }, size())
         if (!picking) {

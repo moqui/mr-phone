@@ -341,7 +341,12 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
                 if (RcsNative.listener == null && RcsNative.background == null && !RcsConnectionService.enabled(host)) runCatching { RcsNative.nativeDisconnect() }
             }
         }
-        worker.execute { history.close() }
+        // The host can close before the optional carrier library loads.
+        try {
+            worker.execute { history.close() }
+        } catch (_: LinkageError) {
+            history.close()
+        }
         closed = true
     }
 

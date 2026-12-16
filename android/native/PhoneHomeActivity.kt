@@ -48,19 +48,24 @@ class PhoneHomeActivity : ComponentActivity() {
     private var tab = HOME
     private var digits = ""
     private var generation = 0
+    // Keep searches and positions only in this activity. Never write phone numbers to preferences.
+    private val searches = mutableMapOf<Boolean, String>()
+    private val positions = mutableMapOf<Boolean, Pair<Int, Int>>()
+    private var missedOnly = false
+    private var rememberList: (() -> Unit)? = null
     private val dark by lazy { resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }
     // Burgundy and brass from the rotary phone icon. The paper is rose white by day and velvet by night.
-    val paper by lazy { Color.parseColor(if (dark) "#1A1114" else "#FFF8F8") }
-    val ink by lazy { Color.parseColor(if (dark) "#F3E9EC" else "#22191C") }
+    val paper by lazy { Color.parseColor(if (dark) "#181518" else "#FFFCFB") }
+    val ink by lazy { Color.parseColor(if (dark) "#F3E9EC" else "#241B20") }
     val muted by lazy { Color.parseColor(if (dark) "#CDB9BE" else "#6B5A5F") }
-    val soft by lazy { Color.parseColor(if (dark) "#2A1E22" else "#F6EBED") }
+    val soft by lazy { Color.parseColor(if (dark) "#2B2529" else "#F5EFF0") }
     val line by lazy { Color.parseColor(if (dark) "#4A3A3F" else "#E2D0D4") }
-    val accent by lazy { Color.parseColor(if (dark) "#FFB1C1" else "#7D1D36") }
+    val accent by lazy { Color.parseColor(if (dark) "#FFB1C1" else "#862A46") }
     val onAccent by lazy { Color.parseColor(if (dark) "#4B0C20" else "#FFFFFF") }
     val selected by lazy { Color.parseColor(if (dark) "#63263A" else "#FBD9E0") }
-    val brass by lazy { Color.parseColor(if (dark) "#E6C27A" else "#8A5A12") }
-    private val bar by lazy { Color.parseColor(if (dark) "#221719" else "#F9EEF0") }
-    private val go = Color.parseColor("#1E7B4F")
+    val brass by lazy { Color.parseColor(if (dark) "#E6C27A" else "#805616") }
+    private val bar by lazy { Color.parseColor(if (dark) "#1D191C" else "#FFFCFB") }
+    private val go = Color.parseColor("#156A47")
     fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
     fun box(vertical: Boolean = true) = LinearLayout(this).apply {
         orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -180,6 +185,8 @@ class PhoneHomeActivity : ComponentActivity() {
         currentFocus?.let { getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken, 0) }
         if (tab == "Chats" && page != tab) messages.leave()
         org.moqui.simdialer.ObscuredTouches.forCall(window.decorView, page == "Keypad" && SimCalls.isEmergency(this, digits))
+        rememberList?.invoke()
+        rememberList = null
         tab = page
         generation++
         body.removeAllViews()
@@ -187,7 +194,6 @@ class PhoneHomeActivity : ComponentActivity() {
         PAGES.forEach { name ->
             tabs.addView(nav(name, name == page) { if (name != tab) show(name) }, flex())
         }
-        if (SimRole.held(this)) callAlertNotice()
         when (page) {
             "Keypad" -> keypad()
             "Chats" -> messages.show(body)
@@ -195,7 +201,7 @@ class PhoneHomeActivity : ComponentActivity() {
         }
     }
 
-    private data class Entry(val name: String, val number: String, val detail: String, val missed: Boolean = false, val id: Long = -1, val kind: String = "")
+    private data class Entry(val name: String, val number: String, val detail: String, val missed: Boolean = false, val id: Long = -1, val kind: String = "", val time: String = "")
     private fun deviceContacts(): List<Entry> {
         val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.LABEL)
         val rows = mutableListOf<Entry>()
@@ -222,9 +228,11 @@ class PhoneHomeActivity : ComponentActivity() {
                 "elsewhere" -> "Answered on another device"
                 else -> type.replaceFirstChar { it.uppercase() }
             }
-            val time = DateUtils.getRelativeTimeSpanString(call.getLong("date"), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+            val date = call.getLong("date")
+            val time = DateUtils.formatDateTime(this, date, if (DateUtils.isToday(date))
+                DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
             val kind = when (type) { "out" -> "Out"; "in", "elsewhere" -> "In"; else -> "Missed" }
-            Entry(name.ifBlank { number.ifBlank { "Unknown caller" } }, number, "$direction, $time", type == "missed", kind = kind)
+            Entry(name.ifBlank { number.ifBlank { "Unknown caller" } }, number, direction, type == "missed", kind = kind, time = time)
         }
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
@@ -323,7 +331,10 @@ class PhoneHomeActivity : ComponentActivity() {
         if (contacts) body.addView(topBar("Contacts", icon("Add", "Add contact") {
             open(Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI))
         }, reportMenu()), size())
-        else body.addView(topBar("Calls", reportMenu(), lead = icon("Info", "Last call details") { lastCallDetails() }), size())
+        else {
+            body.addView(topBar("Calls", icon("Info", "Last call details") { lastCallDetails() }, reportMenu()), size())
+            if (SimRole.held(this)) callAlertNotice()
+        }
         val allowed = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         if (contacts && !allowed) {
             val permission = Manifest.permission.READ_CONTACTS
@@ -351,6 +362,8 @@ class PhoneHomeActivity : ComponentActivity() {
             return
         }
         val query = search(if (contacts) "Search contacts" else "Search calls")
+        query.setText(searches[contacts].orEmpty())
+        query.setSelection(query.length())
         body.addView(query, size())
         val status = label("Loading…", 13, muted).apply { gravity = Gravity.CENTER; setPadding(dp(12), dp(10), dp(12), dp(4)) }
         val filters = box(false).apply { gravity = Gravity.CENTER }
@@ -380,7 +393,10 @@ class PhoneHomeActivity : ComponentActivity() {
                     body.addView(button("Open Settings") { settings() }, size())
                     return@runOnUiThread
                 }
-                var missed = false
+                var missed = !contacts && missedOnly
+                rememberList = {
+                    if (list.childCount > 0) positions[contacts] = list.firstVisiblePosition to list.getChildAt(0).top
+                }
                 var items: List<Entry> = entries
                 val adapter = object : BaseAdapter() {
                     override fun getCount() = items.size
@@ -397,18 +413,25 @@ class PhoneHomeActivity : ComponentActivity() {
                             val sign = if (item.kind.isEmpty()) null else glyphDrawable(item.kind, if (item.missed) accent else muted, 16)
                             setCompoundDrawablesRelativeWithIntrinsicBounds(sign, null, null, null)
                         }
-                        row.getChildAt(2).apply {
+                        (row.getChildAt(2) as TextView).apply {
+                            text = item.time
+                            visibility = if (contacts) View.GONE else View.VISIBLE
+                        }
+                        val identity = listOf(item.name, item.number).filter { it.isNotBlank() }.distinct().joinToString(", ")
+                        row.getChildAt(3).apply {
                             visibility = if (item.number.isBlank()) View.INVISIBLE else View.VISIBLE
-                            contentDescription = "Call " + item.name
+                            contentDescription = "Call $identity"
                             setOnClickListener { call(item.number) }
                         }
-                        row.contentDescription = item.name + ", " + item.detail
+                        row.contentDescription = listOf(identity, item.detail, item.time).filter { it.isNotBlank() }.joinToString(", ")
                         row.setOnClickListener { if (item.number.isNotBlank()) actions(item) }
                         return row
                     }
                 }
                 list.adapter = adapter
                 fun filter() {
+                    searches[contacts] = query.text.toString()
+                    if (!contacts) missedOnly = missed
                     val term = query.text.toString().trim()
                     val digitsOnly = term.filter(Char::isDigit)
                     items = entries.filter { (!missed || it.missed) && (it.name.contains(term, true) ||
@@ -430,18 +453,21 @@ class PhoneHomeActivity : ComponentActivity() {
                     ).apply { setPadding(0, dp(12), 0, dp(4)) }, size())
                 }
                 if (!contacts) chips()
-                query.doAfterTextChanged { filter() }
+                query.doAfterTextChanged { positions.remove(contacts); filter(); list.setSelection(0) }
                 filter()
+                positions[contacts]?.let { (index, offset) ->
+                    if (index in items.indices) list.setSelectionFromTop(index, offset)
+                }
             }
         }
     }
     private fun entryRow() = box(false).apply {
         setPadding(dp(8), dp(6), dp(0), dp(6))
-        minimumHeight = dp(68)
+        minimumHeight = dp(74)
         background = ripple(pill(Color.TRANSPARENT, 16))
-        addView(avatar(""), LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(14) })
+        addView(avatar(""), LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(14) })
         addView(box().apply {
-            addView(label("", 16).apply {
+            addView(label("", 17).apply {
                 setPadding(0, 0, 0, 0)
                 setSingleLine()
                 ellipsize = TextUtils.TruncateAt.END
@@ -454,7 +480,15 @@ class PhoneHomeActivity : ComponentActivity() {
                 compoundDrawablePadding = dp(6)
             })
         }, flex())
-        addView(icon("Calls", "Call", accent) {}, iconSize())
+        addView(label("", 12, muted).apply {
+            maxWidth = dp(84)
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.END
+        })
+        addView(icon("Calls", "Call", accent) {}.apply {
+            background = ripple(android.graphics.drawable.InsetDrawable(pill(soft), dp(5)))
+        }, iconSize())
     }
     private fun actions(item: Entry) {
         val options = arrayOf("Call", "Send message", "Edit number before calling", if (item.id >= 0) "View contact" else "Add to contacts")
@@ -516,16 +550,20 @@ class PhoneHomeActivity : ComponentActivity() {
      * in the free space above the keys; the keys and the call button share one center line.
      */
     private fun keypad() {
-        body.addView(reportMenu(), LinearLayout.LayoutParams(dp(48),dp(48)).apply { gravity = Gravity.END })
-        val rowWidth = minOf(resources.displayMetrics.widthPixels - dp(32), dp(336))
+        body.addView(topBar("Keypad", reportMenu()), size())
+        if (SimRole.held(this)) callAlertNotice()
+        val rowWidth = dp((resources.configuration.screenWidthDp - 32).coerceIn(192, 340))
         val keyRoom = (resources.configuration.screenHeightDp - 320) / 4 - 12
-        val key = minOf(dp(keyRoom.coerceIn(56, 78)), rowWidth / 3 - dp(14))
-        val compact = resources.configuration.screenHeightDp < 640
+        val key = minOf(dp(keyRoom.coerceIn(60, 78)), rowWidth / 3 - dp(10))
+        val keyHeight = maxOf(key, (dp(54) * resources.configuration.fontScale).toInt())
+        val compact = resources.configuration.screenHeightDp < 700
         val column = box().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        val number = field("").apply {
+        val number = field("Enter number").apply {
             gravity = Gravity.CENTER
             background = null
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            fontFeatureSettings = "tnum"
+            setHintTextColor(muted)
             letterSpacing = .03f
             inputType = InputType.TYPE_CLASS_PHONE
             showSoftInputOnFocus = false
@@ -540,7 +578,7 @@ class PhoneHomeActivity : ComponentActivity() {
         val message = icon("Chats", "Send message", muted) { if (digits.isNotBlank()) textNumber(digits) }
         val erase = icon("Backspace", "Delete", muted) {}
         fun fit() {
-            number.textSize = when { digits.length > 16 -> 24f; digits.length > 12 -> 30f; else -> if (compact) 34f else 40f }
+            number.textSize = when { digits.isEmpty() -> 22f; digits.length > 16 -> 24f; digits.length > 12 -> 30f; else -> if (compact) 34f else 40f }
             val shown = if (digits.isEmpty()) View.INVISIBLE else View.VISIBLE
             save.visibility = shown
             message.visibility = shown
@@ -574,14 +612,14 @@ class PhoneHomeActivity : ComponentActivity() {
                     gravity = Gravity.CENTER
                     background = RippleDrawable(ColorStateList.valueOf(selected),
                         GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(soft) }, null)
-                    addView(label(digit.toString(), if (compact) 26 else 30).apply {
+                    addView(label(digit.toString(), if (compact) 26 else 32).apply {
                         gravity = Gravity.CENTER
                         setPadding(0,0,0,0)
                         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                         includeFontPadding = false
                     }, LinearLayout.LayoutParams(-2, -2))
                     // Every key keeps a letter line, empty or not, so all digits share one height.
-                    addView(label(hint.ifEmpty { " " }, 10, brass).apply {
+                    addView(label(hint.ifEmpty { " " }, 11, brass).apply {
                         gravity = Gravity.CENTER
                         setPadding(0,dp(2),0,0)
                         letterSpacing = .14f
@@ -598,8 +636,8 @@ class PhoneHomeActivity : ComponentActivity() {
                 }
                 row.addView(box().apply {
                     gravity = Gravity.CENTER
-                    addView(tile, LinearLayout.LayoutParams(key, key))
-                }, LinearLayout.LayoutParams(0, key + dp(if (compact) 10 else 14), 1f))
+                    addView(tile, LinearLayout.LayoutParams(key, keyHeight))
+                }, LinearLayout.LayoutParams(0, keyHeight + dp(if (compact) 10 else 14), 1f))
             }
             column.addView(row, LinearLayout.LayoutParams(rowWidth, -2))
         }
@@ -612,7 +650,7 @@ class PhoneHomeActivity : ComponentActivity() {
             setImageDrawable(glyphDrawable("Calls", Color.WHITE, 28))
             scaleType = ImageView.ScaleType.CENTER
             background = RippleDrawable(ColorStateList.valueOf(0x33ffffff),
-                GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(go) }, null)
+                pill(go, 40), null)
             stateListAnimator = null
             contentDescription = "Call"
             setOnClickListener { call(digits) }
@@ -623,7 +661,7 @@ class PhoneHomeActivity : ComponentActivity() {
             listOf(message to dp(56), callKey to minOf(dp(72), key + dp(4)), erase to dp(56)).forEach { (view, side) ->
                 addView(box().apply {
                     gravity = Gravity.CENTER
-                    addView(view, LinearLayout.LayoutParams(side, side))
+                    addView(view, LinearLayout.LayoutParams(if (view === callKey) -1 else side, side))
                 }, LinearLayout.LayoutParams(0, -2, 1f))
             }
         }, LinearLayout.LayoutParams(rowWidth, -2).apply { topMargin = dp(if (compact) 6 else 10); bottomMargin = dp(if (compact) 10 else 18) })
