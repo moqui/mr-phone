@@ -18,6 +18,9 @@ pub struct RcsMessage {
     pub mine: bool,
     pub time: u64,
     pub status: String,
+    // Used only inside the encrypted history to recognize retransmissions after restart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<(i32, String)>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -39,18 +42,17 @@ struct SharedState {
     rcs_config: String,
     last_error: String,
     messages: VecDeque<RcsMessage>,
-    next_id: u64,
     generation: u64,
-    received: VecDeque<(String, String)>,
+    received: VecDeque<(i32, String, String)>,
 }
 
 #[allow(dead_code)]
 impl SharedState {
-    fn accept_incoming(&mut self, sender: &str, imdn: &str) -> bool {
+    fn accept_incoming(&mut self, sub: i32, sender: &str, imdn: &str) -> bool {
         if imdn.is_empty() || imdn.len() > 256 {
             return true;
         }
-        let key = (sender.to_string(), imdn.to_string());
+        let key = (sub, sender.to_string(), imdn.to_string());
         if self.received.contains(&key) {
             return false;
         }
@@ -68,9 +70,9 @@ impl SharedState {
         mine: bool,
         status: String,
     ) -> RcsMessage {
-        self.next_id += 1;
         let msg = RcsMessage {
-            id: format!("rcs-{}", self.next_id),
+            id: format!("rcs-{}", uuid::Uuid::new_v4()),
+            receipt: None,
             contact,
             text,
             mine,
@@ -82,6 +84,34 @@ impl SharedState {
         }
         self.messages.push_back(msg.clone());
         msg
+    }
+
+    fn receive(&mut self, sub: i32, sender: String, imdn: &str, body: &str) -> bool {
+        if !self.accept_incoming(sub, &sender, imdn) {
+            return false;
+        }
+        self.push_message(sender, body.to_string(), false, "received".to_string());
+        if !imdn.is_empty() && imdn.len() <= 256 {
+            self.messages.back_mut().unwrap().receipt = Some((sub, imdn.to_string()));
+        }
+        true
+    }
+
+    fn complete(&mut self, id: &str, code: u16) -> bool {
+        let Some(item) = self.messages.iter_mut().find(|m| m.id == id && m.mine) else {
+            return false;
+        };
+        if item.status != "sending" && item.status != "Delivery unknown" {
+            return false;
+        }
+        item.status = match code {
+            // A transport acknowledgement does not confirm the recipient read the message.
+            200..=299 => "sent".to_string(),
+            0 | 408 | 504 => "Delivery unknown".to_string(),
+            100..=199 => return false,
+            _ => format!("Failed ({code})"),
+        };
+        true
     }
 
     fn status(&self) -> RcsStatus {
@@ -354,15 +384,9 @@ mod backend {
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or(contact_uri)
                     .to_string();
-                if !st.accept_incoming(&sender, imdn) {
+                if !st.receive(sub_id, sender, imdn, content_body) {
                     return;
                 }
-                st.push_message(
-                    sender,
-                    content_body.to_string(),
-                    false,
-                    "received".to_string(),
-                );
                 drop(st);
                 changed(true);
             },
@@ -426,12 +450,8 @@ mod backend {
             RecipientType::Contact,
             move |code, _reason| {
                 let mut st = shared_cb.lock().unwrap();
-                if let Some(item) = st.messages.iter_mut().find(|m| m.id == msg_id) {
-                    if (200..300).contains(&code) {
-                        item.status = "sent".to_string();
-                    } else {
-                        item.status = format!("Failed ({code})");
-                    }
+                if !st.complete(&msg_id, code) {
+                    return;
                 }
                 drop(st);
                 changed(false);
@@ -676,15 +696,51 @@ mod tests {
     #[test]
     fn duplicate_replays_are_scoped_to_sender() {
         let mut st = SharedState::default();
-        assert!(st.accept_incoming("a", "id"));
-        assert!(!st.accept_incoming("a", "id"));
-        assert!(st.accept_incoming("b", "id"));
-        assert!(st.accept_incoming("a", ""));
-        assert!(st.accept_incoming("a", ""));
+        assert!(st.accept_incoming(1, "a", "id"));
+        assert!(!st.accept_incoming(1, "a", "id"));
+        assert!(st.accept_incoming(1, "b", "id"));
+        assert!(st.accept_incoming(1, "a", ""));
+        assert!(st.accept_incoming(1, "a", ""));
         for n in 0..MAX_MESSAGES {
-            assert!(st.accept_incoming("a", &n.to_string()));
+            assert!(st.accept_incoming(1, "a", &n.to_string()));
         }
-        assert!(st.accept_incoming("a", "id"));
+        assert!(st.accept_incoming(1, "a", "id"));
+    }
+
+    #[test]
+    fn receipt_survives_serialization_and_is_scoped_to_sim_and_sender() {
+        let mut state = SharedState::default();
+        assert!(state.receive(1, "a".into(), "receipt", "text"));
+        assert!(!state.receive(1, "a".into(), "receipt", "text"));
+        assert!(state.receive(2, "a".into(), "receipt", "text"));
+        assert!(state.receive(1, "b".into(), "receipt", "text"));
+        let row = serde_json::to_value(&state.messages[0]).unwrap();
+        assert_eq!(row["receipt"], serde_json::json!([1, "receipt"]));
+        assert!(!row["id"].as_str().unwrap().contains("receipt"));
+        assert!(state.receive(1, "a".into(), "", "text"));
+        assert!(state.messages.back().unwrap().receipt.is_none());
+    }
+
+    #[test]
+    fn restart_and_late_replies_do_not_overwrite_messages() {
+        let send = |st: &mut SharedState| {
+            st.push_message("a".into(), "text".into(), true, "sending".into()).id
+        };
+        let old = send(&mut SharedState::default());
+        let mut state = SharedState::default();
+        let new = send(&mut state);
+        assert_ne!(old, new);
+        assert!(!state.complete(&old, 200));
+        assert!(!state.complete(&new, 180));
+        assert!(state.complete(&new, 408));
+        assert_eq!(state.messages[0].status, "Delivery unknown");
+        assert!(state.complete(&new, 202));
+        assert!(!state.complete(&new, 403));
+        assert_eq!(state.messages[0].status, "sent");
+        let failed = send(&mut state);
+        assert!(state.complete(&failed, 403));
+        assert!(!state.complete(&failed, 200));
+        assert_eq!(state.messages[1].status, "Failed (403)");
     }
 
     #[test]

@@ -14,6 +14,10 @@ class RcsSetupChecks {
         expect("Forbidden:DisabledProfile", SetupIssue.DISABLED, false);
         expect("Forbidden:NoProfileDocument", SetupIssue.NO_DOCUMENT, true);
         expect("Forbidden:NoRcsApplication", SetupIssue.NO_RCS, true);
+        expect("Forbidden:NoIndependentIms", SetupIssue.NO_INDEPENDENT_IMS, false);
+        expect("Forbidden:NoImsApplication", SetupIssue.NO_IMS_APP, false);
+        expect("Forbidden:NoImsAccount", SetupIssue.NO_IMS_ACCOUNT, false);
+        expect("Forbidden:NoImsReference", SetupIssue.NO_IMS_REF, false);
         expect("Forbidden:NoMatchingIms", SetupIssue.NO_IMS, false);
         expect("Forbidden:ResetProfile", SetupIssue.RESET, false);
         Long[] delays = {null, 5000L, 30000L, 120000L, null};
@@ -38,6 +42,6 @@ class RcsSetupChecks {
         for (String code : new String[]{"", "12+4", " 123", "12345678901234567", "12&x=3"}) {
             if (RcsSetupKt.validCarrierCode(code)) throw new AssertionError("invalid input");
         }
-        System.out.println("15 setup errors, 5 retry cases, 7 registration transitions and 6 code formats passed");
+        System.out.println("19 setup errors, 5 retry cases, 7 registration transitions and 6 code formats passed");
     }
 }

@@ -993,23 +993,18 @@ index 7be3d4284..71edd75c8 100644
 +-keep class org.moqui.mobile.RcsNative { *; }
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java
 new file mode 100644
-index 000000000..45ca6704c
+index 000000000..c0ef8aa52
 --- /dev/null
 +++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java
-@@ -0,0 +1,315 @@
+@@ -0,0 +1,728 @@
 +// This software is in the public domain under CC0 1.0 Universal plus a Grant of Patent License.
 +package org.moqui.mobile;
 +
 +import android.app.Activity;
 +import android.app.AlertDialog;
-+import android.content.ClipData;
-+import android.content.ClipboardManager;
-+import android.content.ComponentName;
 +import android.content.Context;
-+import android.content.Intent;
 +import android.net.Uri;
 +import android.os.Build;
-+import android.os.PersistableBundle;
 +import android.text.InputFilter;
 +import android.text.InputType;
 +import android.util.AtomicFile;
@@ -1024,31 +1019,76 @@ index 000000000..45ca6704c
 +import java.util.concurrent.Executors;
 +import org.json.JSONObject;
 +
-+/** A native editor. No page, screenshot, account, keyboard or log data is read or sent. */
++/** A native editor. Only typed details and explicitly selected diagnostics are submitted. */
 +public final class IssueReport {
 +    private static final String ALIAS = "issue-report-v1";
 +    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
-+    // Volatile session only. No account, screen text, URL, key, or exception data.
-+    private static final java.util.ArrayDeque<String> events = new java.util.ArrayDeque<>();
-+    private static boolean diagnostics;
-+    private static long last;
-+    static synchronized void consent(boolean on) {
-+        if (on != diagnostics) { events.clear(); last = 0; }
-+        diagnostics = on;
++    private static final Diagnostics recorder = new Diagnostics();
++    static long now() { return System.nanoTime()/1000000L; }
++    private static final String ENABLED="report-telemetry";
++    private static volatile Context application;
++    private static volatile long revision;
++    public static synchronized void initialize(Context host) {
++        if (application!=null) return;
++        Context app=host.getApplicationContext();
++        if (app==null) return;
++        application=app;
++        loadPreference(app);
 +    }
-+    public static synchronized void trace(String code) {
-+        if (!diagnostics || code == null || !code.matches("A(0[1-9]|1[0-6])|E0[1-4]")) return;
-+        long now = System.nanoTime() / 1000000;
-+        if (last > 0 && now-last > 300000) { events.clear(); last = 0; }
-+        if (events.size() >= 20) events.removeFirst();
-+        events.addLast(code + "." + (last == 0 ? 0 : Math.min(60000, now-last)));
-+        last = now;
++    private static synchronized void loadPreference(Context app) {
++        long ticket=++revision;
++        IO.execute(()->{
++            try {
++                android.content.SharedPreferences prefs=app.getSharedPreferences("report-form",0);
++                String preset=bundled(app);
++                String url=preset!=null?preset:prefs.getString("link",null);
++                boolean enabled=prefs.getBoolean(ENABLED,true);
++                synchronized(IssueReport.class) {
++                    if (revision==ticket) recorder.reports(enabled,url,now());
++                }
++            } catch(RuntimeException locked) { synchronized(IssueReport.class){ if(revision==ticket)application=null; } }
++        });
 +    }
-+    static synchronized String snapshot() {
-+        if (!diagnostics || System.nanoTime()/1000000-last > 300000) return "";
-+        StringBuilder text = new StringBuilder();
-+        for (String event : events) { if (text.length() > 0) text.append(","); text.append(event); }
-+        return text.toString();
++    public static synchronized void stopSharing() {
++        recorder.stop();
++        if (application!=null)loadPreference(application);
++    }
++    private Switch telemetry;
++    private long captured;
++    private boolean configuring;
++    private void preference(boolean enabled) {
++        if(configuring)return;
++        synchronized(IssueReport.class){
++            revision++;
++            host.getSharedPreferences("report-form",0).edit().putBoolean(ENABLED,enabled).apply();
++            recorder.reports(enabled,destination,now());
++        }
++        capture();
++        if(!enabled)status.setText("Telemetry off. Activity cleared. You can still send a report.");
++        else status.setText("Telemetry on. Only new activity can be included.");
++    }
++    private void capture() {
++        captured=recorder.version();
++        preview=recorder.snapshot(destination,now());
++        attach.setChecked(telemetry.isChecked() && !preview.isEmpty());
++        attach.setEnabled(!preview.isEmpty());
++    }
++    public static void trace(String code) {
++        long token=recorder.record(code,now());
++        if (token >= 0) new android.os.Handler(android.os.Looper.getMainLooper())
++            .postDelayed(() -> IO.execute(() -> recorder.flush(token)),5000);
++    }
++    private String preview="";
++    private Spinner reason;
++    private boolean recordingRetry;
++    static String endpoint(String url) {
++        Uri route=Uri.parse(url);
++        String path=route.getPath();
++        return route.buildUpon().path(path.substring(0,path.indexOf('/',1))+"/-/do/submitReport").fragment(null).build().toString();
++    }
++    static JSONObject packet(String url,String format) throws Exception {
++        String path=Uri.parse(url).getPath();
++        return new JSONObject().put("format",format).put("project",path.substring(path.indexOf('/',1)+1,path.indexOf("/-/issues/report"))).put("confidential",true);
 +    }
 +    private final CheckBox attach;
 +    private final Activity host;
@@ -1056,12 +1096,16 @@ index 000000000..45ca6704c
 +    private final TextView status;
 +    private final AlertDialog dialog;
 +    private String destination;
++    private String operation, previous;
++    private boolean sending;
++    private Button submit, settingsLink, keepType, forgetType;
 +
 +    public static void add(Activity host, PopupMenu menu) {
 +        menu.getMenu().add("Report an issue").setOnMenuItemClickListener(item -> { show(host); return true; });
 +    }
 +
 +    public static Button menu(Activity host) {
++        initialize(host);
 +        Button trigger = new Button(host, null, android.R.attr.borderlessButtonStyle);
 +        trigger.setText("⋮");
 +        trigger.setTextSize(24);
@@ -1083,6 +1127,7 @@ index 000000000..45ca6704c
 +
 +    public static void show(Activity host) {
 +        if (host.isFinishing() || host.isDestroyed()) return;
++        initialize(host);
 +        new IssueReport(host);
 +    }
 +
@@ -1119,7 +1164,12 @@ index 000000000..45ca6704c
 +        note.setTextSize(14);
 +        note.setPadding(0,pad/3,0,pad);
 +        form.addView(note);
-+        body = field(form, "What went wrong?", 4000, true);
++        reason = new Spinner(context);
++        reason.setContentDescription("What went wrong?");
++        reason.setAdapter(new ArrayAdapter<String>(context,android.R.layout.simple_spinner_dropdown_item,
++            new String[]{"Choose a problem","Wrong result","Nothing happened","Missing information","Too slow","Unexpected behavior","Other"}));
++        form.addView(reason);
++        body = field(form, "Details (optional)", 4000, true);
 +        title = field(form, "Short title (optional)", 200, false);
 +        for (EditText input : new EditText[]{body,title}) {
 +            input.setTextColor(ink);
@@ -1132,6 +1182,16 @@ index 000000000..45ca6704c
 +            input.setBackground(surface(paper,line,pad));
 +            input.setOnFocusChangeListener((v,on) -> v.setBackground(surface(paper,on ? teal : line,pad)));
 +        }
++        telemetry=new Switch(context);
++        telemetry.setText("Report telemetry");
++        telemetry.setEnabled(false);
++        telemetry.setTextColor(ink);
++        telemetry.setMinHeight(pad*3);
++        form.addView(telemetry);
++        TextView explanation=new TextView(context);
++        explanation.setText("Keep up to 100 recent action codes, results and time gaps in memory. Review the full report before sending. Turn off to clear activity.");
++        explanation.setTextColor(muted);
++        form.addView(explanation);
 +        Button settings = action(form,"Diagnostics  ＋",null);
 +        settings.setBackgroundColor(paper);
 +        settings.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -1145,34 +1205,79 @@ index 000000000..45ca6704c
 +            options.setVisibility(show ? View.VISIBLE : View.GONE);
 +            settings.setText(show ? "Diagnostics  −" : "Diagnostics  ＋");
 +        });
-+        CheckBox optIn = new CheckBox(context);
-+        optIn.setText("Remember the last 20 coded actions and errors for this session. No text or keys.");
-+        optIn.setChecked(diagnostics);
-+        optIn.setTextColor(ink);
-+        options.addView(optIn);
-+        attach = new CheckBox(context);
-+        attach.setText("Include coded actions and timing in this report");
-+        attach.setEnabled(!snapshot().isEmpty());
++        TextView disclosure=new TextView(context);
++        disclosure.setTextColor(ink);
++        disclosure.setText("Automatic sharing is separate and starts off. Activity excludes typed text, keys and screen content. Server traces expire after 7 days.");
++        options.addView(disclosure);
++        attach=new CheckBox(context);
++        attach.setText("Include the reviewed activity with this report");
++        attach.setChecked(false);
++        attach.setEnabled(false);
 +        attach.setTextColor(ink);
++        TextView evidence=new TextView(context);
++        evidence.setTextColor(muted);
++        options.addView(evidence);
 +        options.addView(attach);
-+        optIn.setOnCheckedChangeListener((b, checked) -> {
-+            consent(checked);
-+            if (!checked) attach.setChecked(false);
-+            attach.setEnabled(checked && !snapshot().isEmpty());
++        telemetry.setOnCheckedChangeListener((v,on)->preference(on));
++        Button retry=action(options,"Record one retry · 2 minutes",v -> begin("once"));
++        Button share=action(options,"Share diagnostics · 30 minutes",v -> begin("shared"));
++        Button stop=action(options,"Stop and clear activity",v -> {
++            telemetry.setChecked(false);
++            preview="";
++            attach.setChecked(false);
++            attach.setEnabled(false);
++            evidence.setText("No recorded activity");
++            settings.setText("Diagnostics  −");
 +        });
-+
-+        Button setup = action(form,"Set up review form",null);
++        settings.setOnClickListener(v -> {
++            boolean open=options.getVisibility()!=View.VISIBLE;
++            options.setVisibility(open ? View.VISIBLE : View.GONE);
++            if (open) {
++                if (!sending) capture();
++                retry.setEnabled(destination!=null && telemetry.isChecked());
++                share.setEnabled(destination!=null && telemetry.isChecked());
++                String mode=recorder.current(now());
++                evidence.setText((mode.isEmpty()?"Off":mode.equals("once")?"Retry only":mode.equals("report")?"Report only":"Sharing")+
++                    " · "+(preview.isEmpty()?"No recorded activity":describe(preview)));
++            }
++            settings.setText(open ? "Diagnostics  −" : "Diagnostics  ＋");
++        });
++        if (recorder.active(now())) settings.setText("Diagnostics active · Review or stop");
++        Button setup = settingsLink = action(form,"Set up reports",null);
 +        setup.setBackgroundColor(paper);
 +        setup.setTextColor(teal);
 +        setup.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
 +        status = new TextView(context);
 +        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-+        status.setText("Copy only.");
++        status.setText("Checking report settings…");
 +        status.setTextColor(muted);
 +        status.setTextSize(14);
 +        status.setPadding(0,0,0,pad/2);
-+        form.addView(status);
-+        Button copy = action(form,"Copy and open", v -> copyReport());
++
++        keepType=action(form,"Keep problem type for 30 min",v -> {
++            if (sending || operation==null || !body.getText().toString().trim().isEmpty()
++                || !title.getText().toString().trim().isEmpty() || attach.isChecked()
++                || reason.getSelectedItemPosition()!=failedCategory) {
++                status.setText("Retry the changed report first.");
++                return;
++            }
++            if (RetryCategory.save(destination,failedCategory,operation,now())) {
++                String savedId=operation;
++                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->RetryCategory.remove(savedId),1800000);
++                dismissSaved();
++                Toast.makeText(host,"Type kept in memory. Reopen Report an issue to retry.",Toast.LENGTH_LONG).show();
++            }
++        });
++        keepType.setVisibility(View.GONE);
++        forgetType=action(form,"Discard pending type",v -> {
++            if (sending)return;
++            RetryCategory.clear();
++            reason.setSelection(0);
++            forgetType.setVisibility(View.GONE);
++            status.setText("Pending type cleared.");
++        });
++        forgetType.setVisibility(View.GONE);
++        Button copy = submit = action(form,"Review report", v -> submitReport());
 +        copy.setBackground(surface(teal,teal,pad));
 +        copy.setTextColor(paper);
 +        LinearLayout panel = new LinearLayout(context);
@@ -1180,11 +1285,16 @@ index 000000000..45ca6704c
 +        panel.setBackgroundColor(paper);
 +        panel.addView(scroll,new LinearLayout.LayoutParams(-1,-2,1f));
 +        form.removeView(copy);
++        status.setPadding(pad,pad/3,pad,0);
++        panel.addView(status);
 +        LinearLayout.LayoutParams footer = new LinearLayout.LayoutParams(-1,-2);
 +        footer.setMargins(pad,pad/2,pad,pad/2);
 +        panel.addView(copy,footer);
 +        dialog = builder.setView(panel).setNegativeButton("Close",null).create();
 +        dialog.setOnDismissListener(ignored -> {
++            if (!recordingRetry && "once".equals(recorder.current(now()))) stopSharing();
++            preview="";
++            previous = operation = null;
 +            title.getText().clear();
 +            body.getText().clear();
 +        });
@@ -1192,7 +1302,17 @@ index 000000000..45ca6704c
 +        if (Build.VERSION.SDK_INT >= 29) scroll.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
 +        dialog.show();
 +        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-+        configure(setup,copy,host.getSharedPreferences("report-form",0).getString("link",null));
++        setup.setVisibility(View.GONE);
++        copy.setEnabled(false);
++        IO.execute(() -> {
++            String preset = bundled(owner);
++            String saved = owner.getSharedPreferences("report-form",0).getString("link",null);
++            owner.runOnUiThread(() -> {
++                if (!dialog.isShowing()) return;
++                setup.setVisibility(preset == null ? View.VISIBLE : View.GONE);
++                configure(setup,copy,preset == null ? saved : preset);
++            });
++        });
 +        setup.setOnClickListener(v -> editRoute(setup,copy));
 +    }
 +
@@ -1229,60 +1349,196 @@ index 000000000..45ca6704c
 +        return button;
 +    }
 +
-+    private void copyReport() {
++    private int failedCategory;
++    private void dismissSaved() { dialog.dismiss(); }
++    private String describe(String data) {
++        StringBuilder out=new StringBuilder();
++        try {
++            org.json.JSONArray rows=new JSONObject(data).getJSONArray("events");
++            for (int i=0;i<rows.length();i++) {
++                JSONObject row=rows.getJSONObject(i);
++                out.append("\n").append(row.getString("action")).append(" · ").append(row.getString("step"))
++                    .append(" · ").append(row.getString("outcome")).append(" +").append(row.getInt("ms")).append(" ms");
++            }
++        } catch(Exception ignored) { return "Unavailable"; }
++        return out.toString();
++    }
++    private void begin(String mode) {
++        if (sending || destination==null || !telemetry.isChecked()) return;
++        new AlertDialog.Builder(host).setTitle("once".equals(mode)?"Record one retry?":"Share diagnostics?")
++            .setMessage(("once".equals(mode)?"Repeat the action. Reopen Report an issue to review before sending. Nothing uploads automatically.":
++            "Send coded activity automatically for up to 30 minutes. Reopen Diagnostics to stop.")+" Destination: "+Uri.parse(destination).getHost())
++            .setNegativeButton("Cancel",null).setPositiveButton("Start",(d,w)-> {
++                long token=recorder.start(mode,destination,now());
++                if (token<0) return;
++                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->recorder.expire(token),"once".equals(mode)?120000:1800000);
++                recordingRetry=true;
++                dialog.dismiss();
++                Toast.makeText(host,"Diagnostics active · Reopen Report an issue to stop",Toast.LENGTH_LONG).show();
++            }).show();
++    }
++
++    private void submitReport() {
++        if (sending || destination == null) return;
 +        if (!dialog.isShowing() || !dialog.getWindow().getDecorView().hasWindowFocus()) return;
 +        String detail = body.getText().toString().trim();
-+        if (detail.isEmpty()) {
++        if (detail.isEmpty() && reason.getSelectedItemPosition()==0) {
 +            body.setError("Describe what went wrong first.");
 +            body.requestFocus();
 +            return;
 +        }
++        if (detail.isEmpty()) detail=reason.getSelectedItem().toString();
 +        String summary = title.getText().toString().trim();
 +        if (summary.isEmpty()) {
 +            String first = detail.split("[\r\n]",2)[0];
 +            summary = first.substring(0,first.offsetByCodePoints(0,Math.min(80,first.codePointCount(0,first.length()))));
 +        }
-+        String trail = attach.isChecked() ? snapshot() : "";
 +        try {
-+            JSONObject packet = new JSONObject().put("format",destination == null ? "local.issue.v1" : Uri.parse(destination).getFragment())
-+                .put("operationId",UUID.randomUUID().toString()).put("title",summary)
-+                .put("body",detail).put("confidential",true);
-+            if (!trail.isEmpty()) packet.put("trace", trail);
-+            String json = packet.toString();
-+            ClipData clip = ClipData.newPlainText("Issue report", json);
-+            PersistableBundle extras = new PersistableBundle();
-+            extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
-+            clip.getDescription().setExtras(extras);
-+            host.getSystemService(ClipboardManager.class).setPrimaryClip(clip);
-+            dialog.dismiss();
-+            if (destination == null) {
-+                Toast.makeText(host,"Report copied",Toast.LENGTH_SHORT).show();
-+                return;
++            String endpoint=endpoint(destination);
++            JSONObject packet=packet(destination,"local.issue.v1").put("title",summary).put("body",detail);
++            int selected=reason.getSelectedItemPosition();
++            if (selected>0) packet.put("reason",new String[]{"","incorrect","unresponsive","missing","slow","unexpected","other"}[selected]);
++            if (attach.isChecked()) {
++                if (preview.isEmpty() || !recorder.matches(captured,destination,now())) {
++                    status.setText("Activity changed. Review it again or uncheck the attachment.");
++                    return;
++                }
++                packet.put("evidence",new JSONObject(preview));
 +            }
-+            try {
-+                Intent browser = new Intent(Intent.ACTION_VIEW, Uri.parse(destination).buildUpon().fragment(null).build()).addCategory(Intent.CATEGORY_BROWSABLE);
-+                // Some branded apps also handle links to their own host. Exclude this app's launcher.
-+                Intent chooser = Intent.createChooser(browser,"Open review form");
-+                chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,new ComponentName[]{host.getComponentName()});
-+                host.startActivity(chooser);
-+            } catch (RuntimeException unavailable) {
-+                Toast.makeText(host,"Report copied. Could not open the browser.",Toast.LENGTH_LONG).show();
++            String content = endpoint + packet.toString();
++            boolean categoryOnly=selected>0 && body.getText().toString().trim().isEmpty()
++                && title.getText().toString().trim().isEmpty() && !attach.isChecked();
++            failedCategory=categoryOnly?selected:0;
++            keepType.setVisibility(View.GONE);
++            if (!content.equals(previous)) {
++                operation = categoryOnly?RetryCategory.retry(destination,selected,now()):null;
++                if (operation==null) operation=UUID.randomUUID().toString();
++                previous = content;
 +            }
++            String id = operation;
++            String json = packet.put("operationId",id).toString();
++            boolean included=attach.isChecked();
++            TextView payload=new TextView(host);
++            payload.setTextIsSelectable(true);
++            payload.setTypeface(android.graphics.Typeface.MONOSPACE);
++            payload.setTextSize(13);
++            payload.setTextDirection(View.TEXT_DIRECTION_LTR);
++            int pad=Math.round(18*host.getResources().getDisplayMetrics().density);
++            payload.setPadding(pad,pad,pad,pad);
++            payload.setText("POST "+endpoint+"\n\n"+(included?"Telemetry included":"No telemetry attached")+"\n\n"+packet.toString(2));
++            ScrollView scroll=new ScrollView(host);
++            scroll.addView(payload);
++            new AlertDialog.Builder(host).setTitle("Review your report").setView(scroll)
++                .setNegativeButton("Edit",null).setPositiveButton("Send report",(d,w)-> {
++            if(sending || !dialog.isShowing() || (included && (!telemetry.isChecked() || !recorder.matches(captured,destination,now())))){
++                status.setText("Activity expired. Review the report again.");return;
++            }
++            busy(true);
++            status.setText("Submitting anonymously…");
++            long reporting=recorder.submission(destination,now());
++            IO.execute(() -> {
++                boolean accepted = send(endpoint,json,id);
++                recorder.receipt(reporting,accepted,now());
++                if(accepted)RetryCategory.remove(id);
++                host.runOnUiThread(() -> {
++                    if (!dialog.isShowing()) return;
++                    busy(false);
++                    if (accepted) {
++                        dialog.dismiss();
++                        Toast.makeText(host,"Report submitted",Toast.LENGTH_LONG).show();
++                    } else {
++                        status.setText("No confirmation. Check your connection and try again.");
++                        if(categoryOnly){
++                            keepType.setVisibility(View.VISIBLE);
++                            status.setText("No confirmation. Retry now or keep the type in memory until the app stops or 30 minutes pass.");
++                        }
++                        submit.setText("Retry");
++                    }
++                });
++            });
++            }).show();
 +        } catch (Exception failure) {
-+            status.setText("Could not copy. Try again.");
++            busy(false);
++            status.setText("Check report settings and try again.");
 +        }
 +    }
 +
++    private void busy(boolean value) {
++        sending = value;
++        for (View field : new View[]{title,body,submit,settingsLink,reason}) field.setEnabled(!value);
++        attach.setEnabled(!value && !preview.isEmpty());
++        submit.setText(value ? "Submitting…" : "Review report");
++    }
++
++    static boolean send(String endpoint,String json,String id) { return send(endpoint,json,id,-1); }
++    static boolean send(String endpoint, String json, String id,long token) {
++        javax.net.ssl.HttpsURLConnection connection = null;
++        try {
++            connection = (javax.net.ssl.HttpsURLConnection)new java.net.URL(endpoint).openConnection();
++            if (token>=0 && !recorder.register(token,connection)) return false;
++            connection.setInstanceFollowRedirects(false);
++            connection.setUseCaches(false);
++            connection.setConnectTimeout(8000);
++            connection.setReadTimeout(15000);
++            connection.setRequestMethod("POST");
++            connection.setDoOutput(true);
++            connection.setRequestProperty("X-App-Report","1");
++            connection.setRequestProperty("Accept","application/json");
++            connection.setRequestProperty("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");
++            byte[] bytes = ("packet=" + java.net.URLEncoder.encode(json,"UTF-8")).getBytes(StandardCharsets.UTF_8);
++            connection.setFixedLengthStreamingMode(bytes.length);
++            try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
++            if (connection.getResponseCode() != 200) return false;
++            try (InputStream in = connection.getInputStream()) {
++                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
++                byte[] block = new byte[512];
++                for (int n; (n=in.read(block)) != -1;) {
++                    if (buffer.size()+n > 2048) return false;
++                    buffer.write(block,0,n);
++                }
++                JSONObject receipt = new JSONObject(buffer.toString("UTF-8"));
++                return Boolean.TRUE.equals(receipt.opt("accepted")) && id.equals(receipt.opt("operationId"));
++            }
++        } catch (Exception unavailable) { return false; }
++        finally { if (connection != null) connection.disconnect(); }
++    }
++
 +    static boolean validRoute(String value) {
-+        return value != null && value.matches("https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*){1,12}#[a-z][a-z0-9-]{0,31}\\.issue\\.v1");
++        return value != null && value.matches("https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-][a-zA-Z0-9._-]*){2,5}/-/issues/report(?:#[a-z][a-z0-9-]{0,31}\\.issue\\.v1)?");
++    }
++
++    private static String bundled(Context context) {
++        try (BufferedReader in = new BufferedReader(new InputStreamReader(
++                context.getAssets().open("report-endpoint.txt"), StandardCharsets.UTF_8))) {
++            String value = in.readLine();
++            return validRoute(value) && in.readLine() == null ? value : null;
++        } catch (IOException absent) { return null; }
 +    }
 +
 +    private void configure(Button setup, Button copy, String value) {
++        if (destination!=null && !destination.equals(value)) stopSharing();
 +        destination = validRoute(value) ? value : null;
-+        setup.setText(destination == null ? "Set up review form" : "Change review form");
-+        copy.setText(destination == null ? "Copy report" : "Copy and open");
-+        status.setText(destination == null ? "Copy only. Set up a form to review and send." :
-+            "Review before sending at " + Uri.parse(destination).getHost() + Uri.parse(destination).getPath());
++        configuring=true;
++        boolean enabled=host.getSharedPreferences("report-form",0).getBoolean(ENABLED,true);
++        telemetry.setChecked(enabled);
++        telemetry.setEnabled(true);
++        configuring=false;
++        synchronized(IssueReport.class){
++            revision++;
++            if (!enabled || !recorder.matches(recorder.version(),destination,now()))recorder.reports(enabled,destination,now());
++        }
++        capture();
++        int pending=RetryCategory.read(destination,now());
++        if(pending>0)attach.setChecked(false);
++        keepType.setVisibility(View.GONE);
++        previous=operation=null;
++        reason.setSelection(pending);
++        forgetType.setVisibility(pending==0?View.GONE:View.VISIBLE);
++        setup.setText(destination == null ? "Set up reports" : "Change destination");
++        copy.setEnabled(destination != null);
++        copy.setText("Review report");
++        status.setText(destination == null ? "Choose a destination to enable reports." :
++            (pending>0?"Pending type · Review to retry · ":"Anonymous · Confidential · ") + Uri.parse(destination).getHost());
 +    }
 +
 +    private void editRoute(Button setup, Button copy) {
@@ -1293,7 +1549,7 @@ index 000000000..45ca6704c
 +        link.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
 +        if (Build.VERSION.SDK_INT >= 26) link.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
 +        if (destination != null) link.setText(destination);
-+        AlertDialog editor = new AlertDialog.Builder(host).setTitle("Review form")
++        AlertDialog editor = new AlertDialog.Builder(host).setTitle("Report destination")
 +            .setMessage("Use a trusted HTTPS setup link for this app. Only the link is saved.")
 +            .setView(link).setPositiveButton("Save",null).setNegativeButton("Cancel",null)
 +            .setNeutralButton("Remove",(d,i) -> {
@@ -1303,7 +1559,7 @@ index 000000000..45ca6704c
 +        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
 +            String value = link.getText().toString().trim();
 +            if (!validRoute(value)) {
-+                link.setError("Paste the complete setup link, including its format.");
++                link.setError("Paste the complete setup link, from your administrator.");
 +                return;
 +            }
 +            host.getSharedPreferences("report-form",0).edit().putString("link",value).apply();
@@ -1311,6 +1567,163 @@ index 000000000..45ca6704c
 +            editor.dismiss();
 +        });
 +    }
++}
++
++// Process memory only. One destination per consent. No free-form event attributes.
++final class Diagnostics {
++    private static final long RETRY = 120000, SESSION = 1800000;
++    private static final int LIMIT = 100;
++    private final java.util.ArrayDeque<JSONObject> recent = new java.util.ArrayDeque<>();
++    private org.json.JSONArray pending = new org.json.JSONArray();
++    private long expires, last, generation;
++    private String mode, destination;
++    private boolean scheduled;
++    private javax.net.ssl.HttpsURLConnection flight;
++
++    synchronized void stop() {
++        generation++;
++        expires = last = 0;
++        recent.clear();
++        pending = new org.json.JSONArray();
++        mode = destination = null;
++        scheduled = false;
++        if (flight != null) flight.disconnect();
++        flight = null;
++    }
++    synchronized long start(String kind, String route, long now) {
++        stop();
++        if (!("shared".equals(kind) || "once".equals(kind)) || !IssueReport.validRoute(route)) return -1;
++        mode = kind;
++        destination = route;
++        expires = now + ("once".equals(kind) ? RETRY : SESSION);
++        return generation;
++    }
++    synchronized void reports(boolean enabled,String route,long now) {
++        stop();
++        if (!enabled || !IssueReport.validRoute(route)) return;
++        mode="report";
++        destination=route;
++        expires=Long.MAX_VALUE;
++    }
++    synchronized boolean matches(long token,String route,long now) {
++        return token==generation && active(now) && destination.equals(route);
++    }
++    synchronized long version() { return generation; }
++    synchronized void expire(long token) { if (generation == token) stop(); }
++    synchronized boolean active(long now) {
++        if (mode != null && now >= expires) stop();
++        return mode != null;
++    }
++    synchronized String current(long now) { return active(now) ? mode : ""; }
++    synchronized long record(String code, long now) {
++        if (!active(now) || code == null || !code.matches("A(0[1-9]|1[0-6])|E0[1-4]|[RLW]0[012]|[FDSUI][0-9]{2}")) return -1;
++        String action = "ui.control.activate", step = "input", outcome = "unknown";
++        switch(code) {
++        case "R00": case "R01": case "R02":
++        case "L00": case "L01": case "L02":
++        case "W00": case "W01": case "W02":
++            action=code.startsWith("R")?"ui.report.submit":code.startsWith("L")?"ui.list.load":"ui.data.write";
++            if (!code.endsWith("0")) {
++                step=code.startsWith("R")?"service":"data";
++                outcome=code.endsWith("1")?"ok":"failed";
++            }
++            break;
++        case "A02": action = "ui.navigation.change"; break;
++        case "A13": action = "ui.service.request"; break;
++        case "E01": case "E02": step = "ui"; outcome = "failed"; break;
++        case "E03": case "E04": action = "ui.service.request"; step = "service"; outcome = "failed"; break;
++        default:
++            if (code.charAt(0) != 'A') {
++                action = "phone.notification.show";
++                switch (code.charAt(0)) {
++                case 'S': step="service"; break;
++                case 'D': step="data"; break;
++                case 'U': step="ui"; break;
++                case 'F': step="system"; break;
++                default: step="input";
++                }
++                switch (code.substring(1)) {
++                case "00": break;
++                case "01": outcome="ok"; break;
++                case "02": outcome="failed"; break;
++                case "03": outcome="blocked"; break;
++                case "04": outcome="timeout"; break;
++                case "05": outcome="cancelled"; break;
++                default: return -1;
++                }
++            }
++        }
++        try {
++            JSONObject event = new JSONObject().put("action",action).put("step",step)
++                .put("outcome",outcome).put("ms",last == 0 ? 0 : Math.min(60000,Math.max(0,now-last)));
++            last=now;
++            if (recent.size() == LIMIT) recent.removeFirst();
++            recent.addLast(event);
++            if ("shared".equals(mode) && pending.length()<LIMIT) {
++                pending.put(event);
++                if (!scheduled) { scheduled=true; return generation; }
++            }
++        } catch(Exception ignored) { stop(); }
++        return -1;
++    }
++    synchronized long submission(String route,long now) {
++        if (!active(now) || !"shared".equals(mode) || !destination.equals(route))return -1;
++        IssueReport.trace("R00");
++        return generation;
++    }
++    synchronized void receipt(long token,boolean accepted,long now) {
++        if(token==generation && active(now))IssueReport.trace(accepted?"R01":"R02");
++    }
++    synchronized String snapshot(String route,long now) {
++        if (!active(now) || !destination.equals(route) || recent.isEmpty()) return "";
++        try { return new JSONObject().put("mode","report".equals(mode)?"once":mode).put("events",new org.json.JSONArray(recent)).toString(); }
++        catch(Exception ignored) { return ""; }
++    }
++    synchronized boolean register(long token, javax.net.ssl.HttpsURLConnection connection) {
++        if (token != generation || !active(IssueReport.now())) return false;
++        flight=connection;
++        return true;
++    }
++    void flush(long token) {
++        String route;
++        org.json.JSONArray batch;
++        synchronized(this) {
++            if (generation != token || !active(IssueReport.now()) || !"shared".equals(mode)) return;
++            route=destination;
++            batch=pending;
++            pending=new org.json.JSONArray();
++            scheduled=false;
++        }
++        try {
++            String id=UUID.randomUUID().toString();
++            JSONObject evidence=new JSONObject().put("mode","shared").put("events",batch);
++            JSONObject packet=IssueReport.packet(route,"local.telemetry.v1").put("operationId",id).put("evidence",evidence);
++            IssueReport.send(IssueReport.endpoint(route),packet.toString(),id,token);
++        } catch(Exception ignored) { /* Never persist diagnostics on failure. */ }
++        finally { synchronized(this) { if (token == generation) flight=null; } }
++    }
++}
++
++// Only the selected category survives closing the dialog. Never store entered text or traces.
++final class RetryCategory {
++    private static String route, id;
++    private static int selected;
++    private static long expires;
++    static synchronized void clear() { route=id=null; selected=0; expires=0; }
++    static synchronized boolean save(String destination, int reason, String operation, long now) {
++        if (!IssueReport.validRoute(destination) || reason<1 || reason>6 || operation==null ||
++            !operation.matches("[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}")) return false;
++        route=destination; selected=reason; id=operation; expires=now+1800000;
++        return true;
++    }
++    static synchronized int read(String destination,long now) {
++        if (now>=expires || route==null || !route.equals(destination)) clear();
++        return selected;
++    }
++    static synchronized String retry(String destination,int reason,long now) {
++        return reason>0 && read(destination,now)==reason?id:null;
++    }
++    static synchronized void remove(String operation) { if(operation!=null && operation.equals(id))clear(); }
 +}
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/MainActivity.kt b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/MainActivity.kt
 index d38e27e1d..7cf5f5ec4 100644
@@ -1320,7 +1733,7 @@ index d38e27e1d..7cf5f5ec4 100644
        }
      }
      onBackPressedDispatcher.addCallback(this, callback)
-+    // Only the top-level client may open the native editor. It cannot set, send or read report data.
++    IssueReport.initialize(this) // Only the top-level client may open the native editor. It cannot set, send or read report data.
 +    if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) {
 +      val origins = setOf("http://moqui-app.localhost", "http://moqui-shell.localhost")
 +      androidx.webkit.WebViewCompat.addWebMessageListener(webView, "moquiIssueReport", origins) {
@@ -1502,11 +1915,42 @@ new file mode 100644
 --- /dev/null
 +++ b/crates/moqui-mobile/gen/android/app/call-editor.pro
 @@ -0,0 +1 @@
-+-keep class org.moqui.mobile.IssueReport { public static android.widget.Button menu(android.app.Activity); }
++-keep class org.moqui.mobile.IssueReport { public static void trace(java.lang.String); public static android.widget.Button menu(android.app.Activity); }
+diff --git a/crates/tauri-plugin-sim-dialer/android/build.gradle.kts b/crates/tauri-plugin-sim-dialer/android/build.gradle.kts
+index c79eaea..031b49a 100644
+--- a/crates/tauri-plugin-sim-dialer/android/build.gradle.kts
++++ b/crates/tauri-plugin-sim-dialer/android/build.gradle.kts
+@@ -13,6 +13,7 @@ plugins {
+ android {
+     namespace = "org.moqui.simdialer"
+     compileSdk = 37
++    testOptions.unitTests.isIncludeAndroidResources = true
+ 
+     defaultConfig {
+         minSdk = 26
+@@ -40,4 +41,5 @@ dependencies {
+     implementation(project(":tauri-android"))
+     // the JVM tests of SimCallRules (src/test), where a JDK 17 is
+     testImplementation("junit:junit:4.13.2")
++    testImplementation("org.robolectric:robolectric:4.14.1")
+ }
+diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/AndroidManifest.xml b/crates/tauri-plugin-sim-dialer/android/src/main/AndroidManifest.xml
+index ab7fe3d..b9e83bc 100644
+--- a/crates/tauri-plugin-sim-dialer/android/src/main/AndroidManifest.xml
++++ b/crates/tauri-plugin-sim-dialer/android/src/main/AndroidManifest.xml
+@@ -19,6 +19,7 @@
+              rings (IN_CALL_SERVICE_RINGING false). Exported, as Android's reference wants of a service Telecom binds. -->
+         <service
+             android:name=".SimInCallService"
++            android:foregroundServiceType="phoneCall"
+             android:exported="true"
+             android:permission="android.permission.BIND_INCALL_SERVICE">
+             <meta-data android:name="android.telecom.IN_CALL_SERVICE_UI" android:value="true" />
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt
+index 76b2605..6e2c131 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt
-@@ -12,9 +12,12 @@
+@@ -12,9 +12,12 @@ import android.content.Intent
   */
  class SimCallActionReceiver : BroadcastReceiver() {
      override fun onReceive(context: Context, intent: Intent) {
@@ -1519,11 +1963,12 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
 +            END -> SimCallStore.end(token, "Notification")
          }
      }
-
+ 
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
+index ddecda0..ecb1d66 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
-@@ -47,6 +47,7 @@
+@@ -47,6 +47,7 @@ class SimCallActivity : Activity() {
      /** What the screen shows but the time (its views are made again only when it changes), and its status line. */
      private var lastShape: String? = null
      private var statusView: TextView? = null
@@ -1531,7 +1976,20 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
      private var proximity: PowerManager.WakeLock? = null
      private val listener: () -> Unit = { render() }
      private val tick = object : Runnable {
-@@ -169,7 +170,7 @@
+@@ -76,7 +77,11 @@ class SimCallActivity : Activity() {
+     }
+ 
+     private fun handle(intent: Intent?) {
+-        if (intent?.action == ACTION_ANSWER) SimCallStore.answer()
++        if (intent?.action == ACTION_ANSWER) {
++            val token = intent.data?.lastPathSegment
++            intent.action = Intent.ACTION_MAIN
++            if (token != null) SimCallStore.answer(token)
++        }
+         render()
+     }
+ 
+@@ -169,7 +174,7 @@ class SimCallActivity : Activity() {
          // new each second, so TalkBack lost its place and uiautomator never found the screen idle
          // (the SIMs offered when Telecom asks which: a late suggestion makes it again)
          val offered = if (controls.pickSim) accountsOf(call) else emptyList()
@@ -1540,7 +1998,7 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
              .joinToString("|")
          val shown = statusView
          if (shape == lastShape && shown != null) {
-@@ -196,7 +197,7 @@
+@@ -196,7 +201,7 @@ class SimCallActivity : Activity() {
          column.addView(LinearLayout(this), LinearLayout.LayoutParams(1, 0, 1f))
          if (controls.pickSim) column.addView(sims(call))
          else if (keypad && controls.keypad) column.addView(keys(call)) else column.addView(grid(controls))
@@ -1548,27 +2006,29 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
 +        column.addView(actions(controls, SimCallStore.token(call)))
          setContentView(column)
      }
-
-@@ -323,7 +324,7 @@
+ 
+@@ -323,7 +328,7 @@ class SimCallActivity : Activity() {
      }
-
+ 
      /** The ring's Decline, Reply and Answer, or the call's End. */
 -    private fun actions(controls: SimCallRules.Controls): View {
 +    private fun actions(controls: SimCallRules.Controls, token: String): View {
          val row = LinearLayout(this).apply {
              orientation = LinearLayout.HORIZONTAL
              gravity = Gravity.CENTER
-@@ -335,7 +336,7 @@
+@@ -334,8 +339,8 @@ class SimCallActivity : Activity() {
+         fun add(view: View) = row.addView(view, LinearLayout.LayoutParams(0, dp(64), 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
          if (controls.decline) add(button(getString(R.string.simdialer_decline), red) { SimCallStore.decline(null) })
          if (controls.reply) add(button(getString(R.string.simdialer_reply), Color.rgb(44, 54, 70)) { reply() })
-         if (controls.answer) add(button(getString(R.string.simdialer_answer), green) { SimCallStore.answer() })
+-        if (controls.answer) add(button(getString(R.string.simdialer_answer), green) { SimCallStore.answer() })
 -        if (controls.end) add(button(getString(R.string.simdialer_end), red) { SimCallStore.end() })
++        if (controls.answer) add(button(getString(R.string.simdialer_answer), green) { SimCallStore.answer(token) })
 +        if (controls.end) add(button(getString(R.string.simdialer_end), red) { SimCallStore.end(token, "Call screen") })
          return row
      }
-
-@@ -396,11 +397,19 @@
-
+ 
+@@ -396,11 +401,19 @@ class SimCallActivity : Activity() {
+ 
      /** The screen off at the ear while a call is live on the earpiece. */
      private fun nearEar(on: Boolean) {
 -        if (on == (proximity?.isHeld == true)) return
@@ -1590,9 +2050,10 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
              proximity?.let { if (it.isHeld) it.release() }
              proximity = null
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt
+index 2a66033..b89095d 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt
-@@ -19,6 +19,14 @@
+@@ -19,6 +19,14 @@ import java.util.Locale
   * show by its own capabilities.
   */
  object SimCallRules {
@@ -1607,10 +2068,33 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
      // android.telecom.Call's states
      const val STATE_NEW = 0
      const val STATE_DIALING = 1
+@@ -100,6 +108,9 @@ object SimCallRules {
+     fun count(calls: List<Shown>): Int = calls.filter { !it.part }.ifEmpty { calls }.count { !ended(it.state) }
+ 
+     /** Whether a call in [state] rings (its screen offers Answer). */
++    fun acceptsRing(expected: String?, current: String?, state: Int): Boolean =
++        expected != null && expected == current && ringing(state)
++
+     fun ringing(state: Int) = state == STATE_RINGING || state == STATE_SIMULATED_RINGING
+ 
+     /** Whether a call in [state] is over. */
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
+index df08675..da314c5 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
-@@ -87,6 +87,9 @@
+@@ -43,7 +43,10 @@ class SimInCallService : InCallService() {
+     }
+ 
+     override fun onDestroy() {
+-        if (SimCallStore.service === this) SimCallStore.service = null
++        if (SimCallStore.service === this) {
++            SimCallNotifications.clear(this)
++            SimCallStore.service = null
++        }
+         super.onDestroy()
+     }
+ 
+@@ -87,6 +90,9 @@ object SimCallStore {
      var service: SimInCallService? = null
      /** The application context, from the first call (for the emergency window's record). */
      private var app: Context? = null
@@ -1620,7 +2104,7 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
      private val callbacks = HashMap<Call, Call.Callback>()
      private val listeners = LinkedHashSet<() -> Unit>()
      private val names = HashMap<String, String>()
-@@ -222,12 +225,13 @@
+@@ -222,12 +228,13 @@ object SimCallStore {
      fun added(context: Context, call: Call) {
          val app = context.applicationContext
          this.app = app
@@ -1636,14 +2120,14 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
              override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: List<Call>) = changed(app)
              // Merge: the calls merged become the conference's parts, and a part left alone a call again
              override fun onParentChanged(call: Call, parent: Call?) = changed(app)
-@@ -244,11 +248,59 @@
+@@ -244,11 +251,59 @@ object SimCallStore {
              SimHandoff.added(app, call, number(call), ringing, emergencyCallback(call) || emergency(app, call))
          } catch (_: Exception) { log("Call handoff unavailable") }
          changed(app)
 +        record(app, call)
          if (!ringing) SimCallActivity.open(app, false)
-+    }
-+
+     }
+ 
 +    // Write at connection as well as disconnect. A process exit can prevent the removal callback.
 +    private fun record(context: Context, call: Call, removed: Boolean = false) {
 +        if (call !in tokens || call.parent != null) return
@@ -1686,8 +2170,8 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
 +            for (i in 0 until keep.length()) next.put(keep.get(i))
 +            prefs.edit().clear().putString("history", next.toString()).apply()
 +        }.onFailure { log("Call end details unavailable") }
-     }
-
++    }
++
      fun removed(context: Context, call: Call) {
          val app = context.applicationContext
 +        record(app, call, true)
@@ -1696,9 +2180,27 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
          callbacks.remove(call)?.let { call.unregisterCallback(it) }
          calls.remove(call)
          SimHandoff.removed(app, call)
-@@ -310,9 +362,12 @@
+@@ -303,22 +358,26 @@ object SimCallStore {
      }
-
+ 
+     /** Answer the ringing call (the screen's Answer, the notification's), audio only. */
+-    fun answer() {
+-        val call = calls.firstOrNull { SimCallRules.ringing(state(it)) } ?: return
++    fun answer(expected: String) {
++        val call = current() ?: return
++        if (!SimCallRules.acceptsRing(expected, tokens[call], state(call))) return
+         call.answer(VideoProfile.STATE_AUDIO_ONLY)
+     }
+ 
+     /** Decline the ringing call, or answer it with [text] (`Call.reject(true, text)`); never an emergency callback. */
+     fun decline(text: String?) {
+-        val call = calls.firstOrNull { SimCallRules.ringing(state(it)) } ?: return
+-        if (emergencyCallback(call)) return
++        val call = current() ?: return
++        if (!SimCallRules.ringing(state(call)) || emergencyCallback(call)) return
+         call.reject(text != null, text)
+     }
+ 
      /** End the call shown: a conference whole, with all its parts. */
 -    fun end() {
 +    fun end(expected: String?, source: String) {
@@ -1709,12 +2211,20 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
 +        app?.let { record(it, call) }
 +        call.disconnect()
      }
-
+ 
      fun log(message: String) = Log.i(TAG, message)
-@@ -356,8 +411,9 @@
+@@ -357,13 +416,15 @@ object SimCallNotifications {
+         manager.createNotificationChannels(listOf(ring, ongoing))
+     }
+ 
+-    private fun activity(context: Context, code: Int, answer: Boolean): PendingIntent = PendingIntent.getActivity(
+-        context, code, SimCallActivity.intent(context, answer),
++    private fun activity(context: Context, call: Call, code: Int, answer: Boolean): PendingIntent = PendingIntent.getActivity(
++        context, code, SimCallActivity.intent(context, answer)
++            .setData(Uri.parse("sim-call://screen/$code/" + SimCallStore.token(call))),
          PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
      )
-
+ 
 -    private fun action(context: Context, code: Int, action: String): PendingIntent = PendingIntent.getBroadcast(
 -        context, code, Intent(context, SimCallActionReceiver::class.java).setAction(action),
 +    private fun action(context: Context, call: Call, code: Int, action: String): PendingIntent = PendingIntent.getBroadcast(
@@ -1722,22 +2232,294 @@ diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simd
 +            .setData(android.net.Uri.parse("sim-call://action/" + SimCallStore.token(call))),
          PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
      )
-
-@@ -400,7 +456,7 @@
+ 
+@@ -375,22 +436,39 @@ object SimCallNotifications {
+         false
+     }
+ 
++    private var postedId = 0
++    private var postedToken: String? = null
++
++    fun clear(context: Context) {
++        SimCallStore.service?.stopForeground(android.app.Service.STOP_FOREGROUND_REMOVE)
++        val manager = context.getSystemService(NotificationManager::class.java)
++        manager?.cancel(RING_ID)
++        manager?.cancel(ONGOING_ID)
++        postedId = 0
++        postedToken = null
++    }
++
+     private fun post(context: Context, call: Call?, initial: Boolean): Boolean {
+         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+         if (call == null || SimCallRules.ended(SimCallStore.state(call))) {
+-            manager.cancel(RING_ID)
+-            manager.cancel(ONGOING_ID)
++            clear(context)
+             return false
+         }
+         channels(context)
+         val ringing = SimCallRules.ringing(SimCallStore.state(call))
+-        manager.cancel(if (ringing) ONGOING_ID else RING_ID)
+-        if (!canNotify(context)) return false
+-        if (ringing && manager.getNotificationChannel(RING)?.importance == NotificationManager.IMPORTANCE_NONE) return false
++        val id = if (ringing) RING_ID else ONGOING_ID
++        val token = SimCallStore.token(call)
++        val channel = if (ringing) RING else ONGOING
++        if (!canNotify(context) || manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) {
++            clear(context)
++            return false
++        }
++        // A waiting call must alert again even if the previous notification was quiet.
++        if (postedId != id || postedToken != token) clear(context)
+         val who = if (initial) SimCallRules.shown(call.details?.callerDisplayName, SimCallStore.number(call),
+             context.getString(R.string.simdialer_withheld)) else SimCallStore.who(context, call)
+         val person = Person.Builder().setName(who).setImportant(true).build()
+-        val open = activity(context, 1, false)
++        val open = activity(context, call, 1, false)
+         val state = SimCallStore.state(call)
+         val builder = if (SimCallRules.ringing(state)) {
+             val ring = NotificationCompat.Builder(context, RING)
+@@ -400,13 +478,14 @@ object SimCallNotifications {
+                 .setOngoing(true)
+                 .setContentIntent(open)
+                 .setOnlyAlertOnce(true)
+-            if (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()) ring.setFullScreenIntent(open, true)
++            // Android chooses the lock screen or an expanded heads-up alert, including when full-screen access is off.
++            ring.setFullScreenIntent(activity(context, call, 5, false), true)
+             if (SimCallStore.emergencyCallback(call)) {
+                 // an emergency callback: Answer only
                  ring.setContentTitle(who).setContentText(context.getString(R.string.simdialer_emergency_callback))
-                     .addAction(0, context.getString(R.string.simdialer_answer), activity(context, 2, true))
+-                    .addAction(0, context.getString(R.string.simdialer_answer), activity(context, 2, true))
++                    .addAction(0, context.getString(R.string.simdialer_answer), activity(context, call, 2, true))
              } else {
 -                ring.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, action(context, 3, SimCallActionReceiver.DECLINE), activity(context, 2, true)))
-+                ring.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, action(context, call, 3, SimCallActionReceiver.DECLINE), activity(context, 2, true)))
++                ring.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, action(context, call, 3, SimCallActionReceiver.DECLINE), activity(context, call, 2, true)))
              }
          } else {
              val connect = call.details?.connectTimeMillis ?: 0L
-@@ -414,7 +470,7 @@
+@@ -416,13 +495,31 @@ object SimCallNotifications {
+                 .setOngoing(true)
+                 .setOnlyAlertOnce(true)
+                 .setContentTitle(who)
++                .setStyle(NotificationCompat.CallStyle.forOngoingCall(person, action(context, call, 4, SimCallActionReceiver.END)))
+                 .setContentText(context.getString(if (state == SimCallRules.STATE_HOLDING) R.string.simdialer_on_hold else R.string.simdialer_on_a_call))
                  .setUsesChronometer(connect > 0)
                  .setWhen(if (connect > 0) connect else System.currentTimeMillis())
                  .setContentIntent(open)
 -                .addAction(0, context.getString(R.string.simdialer_end), action(context, 4, SimCallActionReceiver.END))
-+                .addAction(0, context.getString(R.string.simdialer_end), action(context, call, 4, SimCallActionReceiver.END))
          }
-         manager.notify(if (ringing) RING_ID else ONGOING_ID, builder.build())
+-        manager.notify(if (ringing) RING_ID else ONGOING_ID, builder.build())
++        val publicView = NotificationCompat.Builder(context, channel)
++            .setSmallIcon(android.R.drawable.sym_action_call)
++            .setCategory(NotificationCompat.CATEGORY_CALL)
++            .setContentTitle(context.getString(if (ringing) R.string.simdialer_incoming else R.string.simdialer_on_a_call))
++            .setContentIntent(open)
++            .build()
++        val notification = builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
++            .setPublicVersion(publicView)
++            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
++            .build()
++        val service = SimCallStore.service
++        val promoted = service != null && runCatching {
++            if (Build.VERSION.SDK_INT >= 29) {
++                service.startForeground(id, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
++            } else service.startForeground(id, notification)
++        }.isSuccess
++        if (!promoted) manager.notify(id, notification)
++        postedId = id
++        postedToken = token
          return true
+     }
+ }
+diff --git a/crates/tauri-plugin-sim-dialer/android/src/test/java/org/moqui/simdialer/IncomingNotificationTest.java b/crates/tauri-plugin-sim-dialer/android/src/test/java/org/moqui/simdialer/IncomingNotificationTest.java
+new file mode 100644
+index 0000000..ed1468f
+--- /dev/null
++++ b/crates/tauri-plugin-sim-dialer/android/src/test/java/org/moqui/simdialer/IncomingNotificationTest.java
+@@ -0,0 +1,86 @@
++package org.moqui.simdialer;
++
++import android.app.Application;
++import android.app.Notification;
++import android.app.NotificationManager;
++import android.telecom.Call;
++import java.util.Map;
++import org.junit.*;
++import org.junit.runner.RunWith;
++import org.robolectric.*;
++import org.robolectric.annotation.Config;
++import org.robolectric.util.ReflectionHelpers;
++import static org.junit.Assert.*;
++import static org.robolectric.shadow.api.Shadow.extract;
++import org.robolectric.shadows.*;
++
++@RunWith(RobolectricTestRunner.class)
++@Config(sdk = 34)
++public class IncomingNotificationTest {
++    Application app;
++    NotificationManager manager;
++    final SimCallNotifications notifications = SimCallNotifications.INSTANCE;
++    final SimCallStore store = SimCallStore.INSTANCE;
++    @Before public void setup() {
++        app = RuntimeEnvironment.getApplication();
++        ((ShadowApplication)extract(app)).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
++        manager = app.getSystemService(NotificationManager.class);
++        ((ShadowNotificationManager)extract(manager)).setNotificationsEnabled(true);
++    }
++    private Call call(String token, int state) {
++        Call c = org.robolectric.shadow.api.Shadow.newInstanceOf(Call.class);
++        Call.Details details = org.robolectric.shadow.api.Shadow.newInstanceOf(Call.Details.class);
++        ReflectionHelpers.setField(details,"mState",state);
++        ReflectionHelpers.setField(details,"mCallerDisplayName","Synthetic caller");
++        ReflectionHelpers.setField(c,"mDetails",details);
++        Map<Call,String> tokens = ReflectionHelpers.getField(store,"tokens");
++        tokens.put(c,token);
++        return c;
++    }
++    @After public void cleanup() {
++        notifications.clear(app);
++        store.setService(null);
++        ((Map<?,?>)ReflectionHelpers.getField(store,"tokens")).clear();
++    }
++    @Test public void waitingCallReplacesOngoingAndClearsOnDisconnect() {
++        SimInCallService service = Robolectric.buildService(SimInCallService.class).create().get();
++        assertTrue(notifications.show(app,call("first",4),true));
++        assertEquals(7310,((ShadowService)extract(service)).getLastForegroundNotificationId());
++        assertTrue(notifications.show(app,call("second",2),true));
++        assertEquals(7311,((ShadowService)extract(service)).getLastForegroundNotificationId());
++        Notification n = ((ShadowService)extract(service)).getLastForegroundNotification();
++        assertEquals("sim-calls-ring", n.getChannelId());
++        assertEquals(Notification.CATEGORY_CALL,n.category);
++        assertEquals(NotificationManager.IMPORTANCE_HIGH,manager.getNotificationChannel(n.getChannelId()).getImportance());
++        assertNotNull(n.fullScreenIntent);
++        assertNotEquals(n.contentIntent,n.fullScreenIntent);
++        assertEquals(2,n.actions.length);
++        assertEquals(Notification.VISIBILITY_PRIVATE,n.visibility);
++        assertNotNull(n.publicVersion);
++        assertFalse(n.publicVersion.extras.toString().contains("Synthetic caller"));
++        assertTrue(notifications.show(app,call("second",4),true));
++        assertEquals(7310,((ShadowService)extract(service)).getLastForegroundNotificationId());
++        assertFalse(notifications.show(app,null,false));
++        assertTrue(((ShadowService)extract(service)).isForegroundStopped());
++        assertEquals(0,manager.getActiveNotifications().length);
++    }
++    @Test public void emergencyCallbackOffersOnlyAnswer() {
++        Call incoming = call("emergency",Call.STATE_RINGING);
++        ReflectionHelpers.setField(incoming.getDetails(),"mCallProperties",Call.Details.PROPERTY_EMERGENCY_CALLBACK_MODE);
++        assertTrue(notifications.show(app,incoming,true));
++        Notification n = ((ShadowNotificationManager)extract(manager)).getNotification(7311);
++        assertEquals(1,n.actions.length);
++        assertEquals(app.getString(R.string.simdialer_answer),n.actions[0].title);
++    }
++    @Test public void fallbackAndRevocation() {
++        assertTrue(notifications.show(app,call("one",2),true));
++        Notification first = ((ShadowNotificationManager)extract(manager)).getNotification(7311);
++        assertNotNull(first.fullScreenIntent);
++        assertTrue(notifications.show(app,call("two",2),true));
++        Notification second = ((ShadowNotificationManager)extract(manager)).getNotification(7311);
++        for(int i=0;i<2;i++) assertNotEquals(first.actions[i].actionIntent,second.actions[i].actionIntent);
++        ((ShadowNotificationManager)extract(manager)).setNotificationsEnabled(false);
++        assertFalse(notifications.show(app,call("third",2),true));
++        assertEquals(0,manager.getActiveNotifications().length);
++    }
++}
+diff --git a/crates/moqui-mobile/gen/android/app/build.gradle.kts b/crates/moqui-mobile/gen/android/app/build.gradle.kts
+--- a/crates/moqui-mobile/gen/android/app/build.gradle.kts
++++ b/crates/moqui-mobile/gen/android/app/build.gradle.kts
+@@ -110,6 +110,7 @@
+ }
+ 
+ android {
++    testOptions.unitTests.isIncludeAndroidResources = true
+     if (releaseKeystore != null) {
+         signingConfigs {
+             create("release") {
+@@ -244,6 +245,7 @@
+         implementation("com.google.firebase:firebase-installations")
+     }
+     testImplementation("junit:junit:4.13.2")
++    testImplementation("org.robolectric:robolectric:4.14.1")
+     androidTestImplementation("androidx.test.ext:junit:1.1.4")
+     androidTestImplementation("androidx.test:runner:1.5.2")
+     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
+diff --git a/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/PhoneLayoutTest.java b/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/PhoneLayoutTest.java
+new file mode 100644
+--- /dev/null
++++ b/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/PhoneLayoutTest.java
+@@ -0,0 +1,76 @@
++package org.moqui.mobile;
++
++import android.view.*;
++import android.widget.*;
++import android.graphics.*;
++import org.junit.*;
++import org.junit.runner.RunWith;
++import org.robolectric.*;
++import org.robolectric.annotation.*;
++import static org.junit.Assert.*;
++
++@RunWith(RobolectricTestRunner.class)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@Config(sdk=34,qualifiers="w360dp-h760dp-mdpi")
++public class PhoneLayoutTest {
++    private static View find(View v, String description) {
++        if (description.equals(v.getContentDescription())) return v;
++        if (v instanceof ViewGroup) {
++            ViewGroup group=(ViewGroup)v;
++            for(int i=0;i<group.getChildCount();i++) {
++                View match=find(group.getChildAt(i),description);
++                if(match!=null) return match;
++            }
++        }
++        return null;
++    }
++    @Test public void pages() throws Exception { walk(360,760); }
++    @Test @Config(qualifiers="w320dp-h600dp-night-mdpi")
++    public void compact() throws Exception { walk(320,600); }
++    @Test public void initialsResetOnRowReuse() {
++        try (org.robolectric.android.controller.ActivityController<PhoneHomeActivity> lifecycle=Robolectric.buildActivity(PhoneHomeActivity.class).setup()) {
++            PhoneHomeActivity host=lifecycle.get();
++            TextView avatar=PhoneStyleKt.avatar(host,"Jordan Lee");
++            assertEquals("JL",avatar.getText().toString());
++            PhoneStyleKt.paintAvatar(host,avatar,"+1 555 0100");
++            assertEquals("",avatar.getText().toString());
++            assertNotNull(avatar.getForeground());
++            PhoneStyleKt.paintAvatar(host,avatar,"Ari");
++            assertEquals("A",avatar.getText().toString());
++            assertNull(avatar.getForeground());
++        }
++    }
++    private void walk(int w,int h) throws Exception {
++        try (org.robolectric.android.controller.ActivityController<PhoneHomeActivity> lifecycle=Robolectric.buildActivity(PhoneHomeActivity.class).setup()) {
++            PhoneHomeActivity host=lifecycle.get();
++            View root=((ViewGroup)host.findViewById(android.R.id.content)).getChildAt(0);
++            for(String page:new String[]{"Chats","Keypad","Calls","Contacts"}){
++                assertTrue(find(root,page).performClick());
++                root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
++                root.layout(0,0,w,h);
++                View tab=find(root,page);
++                TextView caption=(TextView)((ViewGroup)tab).getChildAt(1);
++                assertTrue(caption.getHeight()>0);
++                assertEquals(page,caption.getText().toString());
++                assertTrue(caption.getBottom()<=tab.getHeight());
++                assertNotNull(find(root,page.equals("Chats")?"Chat options":"More options"));
++                assertTrue(tab.isSelected());
++                assertTrue(tab.getHeight()>=host.dp(48));
++                assertTrue(tab.getWidth()>=host.dp(48));
++                if(page.equals("Keypad")){
++                    View zero=find(root,"0, hold for plus");
++                    assertTrue(zero.getHeight()>=host.dp(48));
++                    assertTrue(zero.performLongClick());
++                    assertEquals("+",((EditText)find(root,"Phone number")).getText().toString());
++                    assertTrue(find(root,"Delete").performClick());
++                    assertEquals("",((EditText)find(root,"Phone number")).getText().toString());
++                }
++                root.getViewTreeObserver().dispatchOnPreDraw();
++                Bitmap bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
++                root.draw(new Canvas(bitmap));
++                assertEquals(host.getPaper(),bitmap.getPixel(1,1));
++                bitmap.recycle();
++            }
++        }
++    }
++}

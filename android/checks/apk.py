@@ -30,6 +30,15 @@ for item in ["org.moqui.simdialer.SimInCallService", "android.telecom.InCallServ
              "org.moqui.mobile.MainActivity"]:
     if f'"{item}"' not in manifest:
         raise SystemExit(f"Missing Android component or permission: {item}")
+# Check the merged service itself. An unrelated VoIP service can declare the same type.
+services = re.split(r"(?m)^      E: ", manifest)
+carrier = next((entry for entry in services if entry.startswith("service ") and
+                '"org.moqui.simdialer.SimInCallService"' in entry), "")
+if not re.search(r'android:foregroundServiceType.*\)0x4$', carrier, re.M):
+    raise SystemExit("Incoming service missing phoneCall foreground type")
+for permission in ("FOREGROUND_SERVICE_PHONE_CALL", "USE_FULL_SCREEN_INTENT", "POST_NOTIFICATIONS"):
+    if f'"android.permission.{permission}"' not in manifest:
+        raise SystemExit(f"Missing call alert permission: {permission}")
 resources = run("aapt2", "dump", "resources", args.apk)
 with zipfile.ZipFile(args.apk) as apk:
     files = set(apk.namelist())
@@ -45,6 +54,10 @@ with zipfile.ZipFile(args.apk) as apk:
         if (library in files) != args.rcs:
             raise SystemExit("Unexpected RCS JNI packaging")
         if args.rcs:
+            for entry in ("org.moqui.mobile.RcsRestoreReceiver", "android.permission.RECEIVE_BOOT_COMPLETED",
+                          "android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED"):
+                if f'"{entry}"' not in manifest:
+                    raise SystemExit(f"Missing RCS recovery manifest entry {entry}")
             so = apk.read(library)
             source = (Path(__file__).resolve().parents[1] / "rcs/RcsNative.kt").read_text()
             for method in re.findall(r"external fun (\w+)", source):

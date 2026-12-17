@@ -7,6 +7,10 @@ internal enum class SetupIssue(val description: String, val offerNumber: Boolean
     DISABLED("The carrier profile disables RCS for this setup. Adding a number or SIM code here won’t enable it."),
     NO_DOCUMENT("The carrier returned no usable settings document. Try again with your SIM’s number.", true),
     NO_RCS("The carrier settings contain no RCS application. Check that this line supports independent RCS.", true),
+    NO_INDEPENDENT_IMS("This profile lacks independent sign-in details or requires shared IMS registration. Check with the carrier before changing messaging apps."),
+    NO_IMS_APP("The carrier sent RCS settings without a supported IMS application. Check whether this line supports independent RCS."),
+    NO_IMS_ACCOUNT("The carrier sent an IMS application without a supported account. Ask the carrier to check this line’s profile."),
+    NO_IMS_REF("The carrier account has no usable reference. MR Phone cannot safely select the account."),
     NO_IMS("The RCS settings do not match a carrier IMS account. Ask the carrier to check the profile for this SIM."),
     RESET("The carrier requested a profile reset. No registration is active."),
     PROFILE("Setup finished without a usable RCS profile. MR Phone needs a compatible profile to connect."),
@@ -25,6 +29,10 @@ internal fun setupIssue(reason: String): SetupIssue = when {
     "DisabledProfile" in reason -> SetupIssue.DISABLED
     "NoProfileDocument" in reason -> SetupIssue.NO_DOCUMENT
     "NoRcsApplication" in reason -> SetupIssue.NO_RCS
+    "NoIndependentIms" in reason -> SetupIssue.NO_INDEPENDENT_IMS
+    "NoImsApplication" in reason -> SetupIssue.NO_IMS_APP
+    "NoImsAccount" in reason -> SetupIssue.NO_IMS_ACCOUNT
+    "NoImsReference" in reason -> SetupIssue.NO_IMS_REF
     "NoMatchingIms" in reason -> SetupIssue.NO_IMS
     "ResetProfile" in reason -> SetupIssue.RESET
     "MissingProfile" in reason -> SetupIssue.PROFILE
@@ -57,4 +65,31 @@ internal fun registrationRetry(attempt: Int): Long? = when (attempt) {
     1 -> 30000L
     2 -> 120000L
     else -> null
+}
+
+
+/** One pending registration attempt or handshake deadline. Duplicate callbacks cannot defer it. */
+internal class RegistrationRecovery {
+    data class Step(val cancel: Boolean, val delayMs: Long? = null)
+    private var attempts = 0
+    private var pending = ""
+    fun reset() { attempts = 0; pending = "" }
+    fun expired(): Boolean {
+        val restart = pending == "handshake"
+        pending = ""
+        return restart
+    }
+    fun observe(state: String): Step {
+        val kind = when (state) {
+            "disconnected", "idle", "waitingSim" -> "retry"
+            "connecting", "authenticated" -> "handshake"
+            else -> { reset(); return Step(true) }
+        }
+        if (pending == kind) return Step(false)
+        pending = kind
+        if (kind == "handshake") return Step(true, 90_000L)
+        val delay = registrationRetry(attempts) ?: 900_000L
+        attempts = (attempts + 1).coerceAtMost(3)
+        return Step(true, delay)
+    }
 }

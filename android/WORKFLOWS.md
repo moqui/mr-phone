@@ -66,3 +66,18 @@ Check which control requested End, the Android category, the last Wi-Fi calling 
 A missing exit record does not exclude a process failure. Android provides limited exit history from Android 11 onward.
 Compare with a call on the same SIM, in the same location, using the system dialer.
 Keep one variable different for each test. Avoid disabling Wi-Fi calling where cellular coverage is poor.
+
+## Check carrier recovery
+
+Run android/checks/carrier-profiles from the repository root. Use synthetic carrier data.
+In the generated Android project, use the normal carrier build environment and run the following command.
+
+```sh
+./gradlew -I "$MR_PHONE_NATIVE/../rcs-rust/checks/history.gradle" :app:testUniversalDebugUnitTest --tests '*Rcs*Test' --tests '*PhoneLayoutTest'
+```
+
+Check the final signed package with android/checks/apk.py and the --rcs option.
+Use a test line and a recipient who agreed to exchange messages. Registration can affect other clients.
+Verify a reply in Chats and a second reply with the screen locked. Check the notification hides message content.
+Change networks, restart the device and unlock. Verify reception resumes once. Check the encrypted history for duplicates.
+Stop background reception. Verify it stays off after an update. Never infer delivery from registration or submission.
