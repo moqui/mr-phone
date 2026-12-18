@@ -1946,11 +1946,221 @@ index ab7fe3d..b9e83bc 100644
              android:exported="true"
              android:permission="android.permission.BIND_INCALL_SERVICE">
              <meta-data android:name="android.telecom.IN_CALL_SERVICE_UI" android:value="true" />
+diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimAudio.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimAudio.kt
+--- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimAudio.kt
++++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimAudio.kt
+@@ -3,6 +3,8 @@
+ package org.moqui.simdialer
+ 
+ import android.os.Build
++import android.os.Handler
++import android.os.Looper
+ import android.os.OutcomeReceiver
+ import android.telecom.CallAudioState
+ import android.telecom.CallEndpoint
+@@ -24,18 +26,33 @@
+     const val WIRED = "wired"
+     const val BLUETOOTH = "bluetooth"
+ 
++    /** One selectable audio route or Bluetooth device. */
++    data class Choice(val route: String, val label: String? = null, val id: String? = null)
++
+     /** The routes in the order the screen lists them. */
+     val ROUTES = listOf(EARPIECE, SPEAKER, WIRED, BLUETOOTH)
+ 
++    private val main = Handler(Looper.getMainLooper())
+     private val executor = Executors.newSingleThreadExecutor()
+     private val endpoints = HashMap<String, Any>()
++    private val endpointMap = HashMap<String, Any>()
+ 
+     var routes: List<String> = emptyList()
+         private set
++    var choices: List<Choice> = emptyList()
++        private set
+     var route: String? = null
+         private set
++    var currentId: String? = null
++        private set
++    var currentLabel: String? = null
++        private set
+     var muted = false
+         private set
++
++    private fun onMain(task: () -> Unit) {
++        if (Looper.myLooper() == Looper.getMainLooper()) task() else main.post(task)
++    }
+ 
+     private fun typeOf(type: Int): String? = when (type) {
+         CallEndpoint.TYPE_EARPIECE -> EARPIECE
+@@ -61,51 +78,120 @@
+         else -> CallAudioState.ROUTE_EARPIECE
+     }
+ 
++    /** Sync current Telecom endpoint and mute state when a new call arrives on a bound service. */
++    fun sync(service: SimInCallService) = onMain {
++        if (Build.VERSION.SDK_INT >= 34) {
++            runCatching { service.currentCallEndpoint }.getOrNull()?.let { endpoint ->
++                val next = typeOf(endpoint.endpointType)
++                if (next != null) {
++                    route = next
++                    currentId = endpoint.identifier.toString()
++                    currentLabel = endpoint.endpointName.toString().takeIf { it.isNotBlank() }
++                    SimCallStore.noteRoute(next)
++                }
++            }
++        }
++        @Suppress("DEPRECATION")
++        runCatching { service.callAudioState }.getOrNull()?.let { state ->
++            if (routes.isEmpty()) {
++                val fallback = routesOf(state.supportedRouteMask)
++                if (fallback.isNotEmpty()) {
++                    routes = fallback
++                    choices = fallback.map { Choice(it) }
++                }
++            }
++            if (route == null) {
++                route = routesOf(state.route).firstOrNull()
++                SimCallStore.noteRoute(route)
++            }
++            if (muted != state.isMuted) {
++                muted = state.isMuted
++                SimCallStore.noteMute(state.isMuted)
++            }
++        }
++        SimCallStore.audioChanged()
++    }
++
+     /** Android 14+: the endpoints there are. */
+     @RequiresApi(34)
+-    fun endpointsChanged(list: List<CallEndpoint>) {
++    fun endpointsChanged(list: List<CallEndpoint>) = onMain {
+         endpoints.clear()
+-        for (endpoint in list) typeOf(endpoint.endpointType)?.let { endpoints[it] = endpoint }
++        endpointMap.clear()
++        val found = ArrayList<Choice>()
++        for (endpoint in list) {
++            val kind = typeOf(endpoint.endpointType) ?: continue
++            val id = endpoint.identifier.toString()
++            val name = endpoint.endpointName.toString().takeIf { it.isNotBlank() }
++            endpoints[kind] = endpoint
++            endpointMap[id] = endpoint
++            found.add(Choice(kind, if (kind == BLUETOOTH) name else null, id))
++        }
++        choices = found.sortedBy { ROUTES.indexOf(it.route) }
+         routes = ROUTES.filter { it in endpoints }
+         SimCallStore.audioChanged()
+     }
+ 
+     /** Android 14+: the endpoint in use. */
+     @RequiresApi(34)
+-    fun endpointChanged(endpoint: CallEndpoint) {
+-        route = typeOf(endpoint.endpointType)
++    fun endpointChanged(endpoint: CallEndpoint) = onMain {
++        val next = typeOf(endpoint.endpointType)
++        route = next
++        currentId = endpoint.identifier.toString()
++        currentLabel = endpoint.endpointName.toString().takeIf { it.isNotBlank() }
++        SimCallStore.noteRoute(next)
+         SimCallStore.audioChanged()
+     }
+ 
+     /** Android 14+: Telecom's mute. */
+-    fun muteChanged(isMuted: Boolean) {
++    fun muteChanged(isMuted: Boolean) = onMain {
++        val changed = muted != isMuted
+         muted = isMuted
++        if (changed) SimCallStore.noteMute(isMuted)
+         SimCallStore.audioChanged()
+     }
+ 
+     /** Before Android 14: Telecom's audio state. */
+     @Suppress("DEPRECATION")
+-    fun audioStateChanged(state: CallAudioState?) {
+-        if (state == null) return
+-        routes = routesOf(state.supportedRouteMask)
+-        route = routesOf(state.route).firstOrNull()
++    fun audioStateChanged(state: CallAudioState?) = onMain {
++        if (state == null) return@onMain
++        val nextRoutes = routesOf(state.supportedRouteMask)
++        val nextRoute = routesOf(state.route).firstOrNull()
++        val muteDiff = muted != state.isMuted
++        routes = nextRoutes
++        choices = nextRoutes.map { Choice(it) }
++        route = nextRoute
++        currentId = null
++        currentLabel = null
+         muted = state.isMuted
++        SimCallStore.noteRoute(nextRoute)
++        if (muteDiff) SimCallStore.noteMute(state.isMuted)
+         SimCallStore.audioChanged()
+     }
+ 
+     /** The user chose [wanted] on the call screen. */
+     fun request(service: SimInCallService, wanted: String) {
+         if (Build.VERSION.SDK_INT >= 34) {
+-            requestEndpoint(service, wanted)
++            requestEndpoint(service, endpoints[wanted] as? CallEndpoint, wanted)
+         } else {
+             @Suppress("DEPRECATION")
+             service.setAudioRoute(maskOf(wanted))
+         }
+     }
+ 
++    /** The user chose a specific [choice] (including one of multiple Bluetooth devices). */
++    fun requestChoice(service: SimInCallService, choice: Choice) {
++        if (Build.VERSION.SDK_INT >= 34) {
++            val endpoint = (choice.id?.let { endpointMap[it] } ?: endpoints[choice.route]) as? CallEndpoint
++            requestEndpoint(service, endpoint, choice.route)
++        } else {
++            @Suppress("DEPRECATION")
++            service.setAudioRoute(maskOf(choice.route))
++        }
++    }
++
+     @RequiresApi(34)
+-    private fun requestEndpoint(service: SimInCallService, wanted: String) {
+-        val endpoint = endpoints[wanted] as? CallEndpoint ?: return
++    private fun requestEndpoint(service: SimInCallService, endpoint: CallEndpoint?, wanted: String) {
++        if (endpoint == null) return
+         service.requestCallEndpointChange(endpoint, executor, object : OutcomeReceiver<Void, CallEndpointException> {
+             override fun onResult(result: Void?) {}
+ 
+@@ -124,16 +210,27 @@
+ 
+     /** Mute on or off (`InCallService.setMuted`). */
+     fun setMuted(service: SimInCallService, on: Boolean) {
++        val changed = muted != on
+         service.setMuted(on)
+         muted = on
+-        SimCallStore.audioChanged()
+-    }
+-
+-    /** No call left: the state goes. */
++        if (changed) SimCallStore.noteMute(on)
++        SimCallStore.audioChanged()
++    }
++
++    /** No call left while the service stays bound: clear per-call mute but keep Telecom endpoints. */
+     fun reset() {
++        muted = false
++    }
++
++    /** Service unbound: clear every cached endpoint and route. */
++    fun clearAll() {
+         endpoints.clear()
++        endpointMap.clear()
+         routes = emptyList()
++        choices = emptyList()
+         route = null
++        currentId = null
++        currentLabel = null
+         muted = false
+     }
+ }
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt
-index 76b2605..6e2c131 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt
-@@ -12,9 +12,12 @@ import android.content.Intent
+@@ -12,9 +12,12 @@
   */
  class SimCallActionReceiver : BroadcastReceiver() {
      override fun onReceive(context: Context, intent: Intent) {
@@ -1965,18 +2175,25 @@ index 76b2605..6e2c131 100644
      }
  
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
-index ddecda0..ecb1d66 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt
-@@ -47,6 +47,7 @@ class SimCallActivity : Activity() {
+@@ -13,7 +13,6 @@
+ import android.os.Bundle
+ import android.os.Handler
+ import android.os.Looper
+-import android.os.PowerManager
+ import android.telecom.Call
+ import android.telecom.PhoneAccountHandle
+ import android.telecom.PhoneAccountSuggestion
+@@ -47,7 +46,6 @@
      /** What the screen shows but the time (its views are made again only when it changes), and its status line. */
      private var lastShape: String? = null
      private var statusView: TextView? = null
-+    private var earExpires = 0L
-     private var proximity: PowerManager.WakeLock? = null
+-    private var proximity: PowerManager.WakeLock? = null
      private val listener: () -> Unit = { render() }
      private val tick = object : Runnable {
-@@ -76,7 +77,11 @@ class SimCallActivity : Activity() {
+         override fun run() {
+@@ -76,7 +74,11 @@
      }
  
      private fun handle(intent: Intent?) {
@@ -1989,16 +2206,56 @@ index ddecda0..ecb1d66 100644
          render()
      }
  
-@@ -169,7 +174,7 @@ class SimCallActivity : Activity() {
+@@ -89,7 +91,7 @@
+     override fun onStop() {
+         SimCallStore.unlisten(listener)
+         main.removeCallbacks(tick)
+-        nearEar(false)
++        SimCallStore.setKeypadOpen(false)
+         super.onStop()
+     }
+ 
+@@ -121,7 +123,8 @@
+         if (call == null) {
+             lastShape = null
+             statusView = null
+-            nearEar(false)
++            keypad = false
++            SimCallStore.setKeypadOpen(false)
+             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+             setContentView(column().apply { addView(text(getString(R.string.simdialer_call_ended), 20f, Color.WHITE)) })
+             main.removeCallbacks(tick)
+@@ -147,7 +150,7 @@
+         } else {
+             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+         }
+-        nearEar(state == SimCallRules.STATE_ACTIVE && !keypad && SimAudio.route.let { it == null || it == SimAudio.EARPIECE })
++        SimCallStore.setKeypadOpen(keypad && controls.keypad)
+ 
+         val time = SimCallRules.duration(call.details?.connectTimeMillis ?: 0L, System.currentTimeMillis())
+         val status = when {
+@@ -159,7 +162,10 @@
+             controls.pickSim -> getString(R.string.simdialer_pick_sim)
+             else -> getString(R.string.simdialer_calling)
+         }
+-        val statusText = if (emergency) getString(R.string.simdialer_emergency_call) + (if (status.isEmpty()) "" else " · $status") else status
++        val baseStatus = if (emergency) getString(R.string.simdialer_emergency_call) + (if (status.isEmpty()) "" else " · $status") else status
++        val statusText = if (SimAudio.muted && !SimCallRules.ringing(state) && !SimCallRules.ended(state)) {
++            if (baseStatus.isEmpty()) "Muted" else "$baseStatus · Muted"
++        } else baseStatus
+         val name = if (conference) null else SimCallStore.name(this, call)
+         val number = SimCallStore.number(call)
+         val otherShown = other?.let { "${SimCallStore.state(it)}:${SimCallStore.who(this, it)}" }
+@@ -169,7 +175,7 @@
          // new each second, so TalkBack lost its place and uiautomator never found the screen idle
          // (the SIMs offered when Telecom asks which: a late suggestion makes it again)
          val offered = if (controls.pickSim) accountsOf(call) else emptyList()
 -        val shape = listOf(call, state, emergency, callback, controls, keypad, tones, SimAudio.muted, SimAudio.route, SimAudio.routes, name, number, otherShown, partsShown, offered)
-+        val shape = listOf(SimCallStore.token(call), call, state, emergency, callback, controls, keypad, tones, SimAudio.muted, SimAudio.route, SimAudio.routes, name, number, otherShown, partsShown, offered)
++        val shape = listOf(SimCallStore.token(call), call, state, emergency, callback, controls, keypad, tones, SimAudio.muted, SimAudio.route, SimAudio.routes, SimAudio.choices, SimAudio.currentId, SimAudio.currentLabel, name, number, otherShown, partsShown, offered)
              .joinToString("|")
          val shown = statusView
          if (shape == lastShape && shown != null) {
-@@ -196,7 +201,7 @@ class SimCallActivity : Activity() {
+@@ -196,7 +202,7 @@
          column.addView(LinearLayout(this), LinearLayout.LayoutParams(1, 0, 1f))
          if (controls.pickSim) column.addView(sims(call))
          else if (keypad && controls.keypad) column.addView(keys(call)) else column.addView(grid(controls))
@@ -2007,7 +2264,71 @@ index ddecda0..ecb1d66 100644
          setContentView(column)
      }
  
-@@ -323,7 +328,7 @@ class SimCallActivity : Activity() {
+@@ -259,10 +265,26 @@
+                 setMargins(dp(6), dp(6), dp(6), dp(6))
+             })
+         }
+-        if (controls.mute && service != null) add(getString(R.string.simdialer_mute), SimAudio.muted) { SimAudio.setMuted(service, !SimAudio.muted) }
+-        if (controls.keypad) add(getString(R.string.simdialer_keypad)) { keypad = true; render() }
+-        if (controls.route && service != null && SimAudio.routes.isNotEmpty()) {
+-            add(routeLabel(SimAudio.route ?: SimAudio.EARPIECE), SimAudio.route == SimAudio.SPEAKER) { chooseRoute(service) }
++        if (controls.mute && service != null) {
++            val label = if (SimAudio.muted) "Muted" else getString(R.string.simdialer_mute)
++            val color = if (SimAudio.muted) Color.rgb(198, 40, 40) else dark
++            grid.addView(button(label, color, false) { SimAudio.setMuted(service, !SimAudio.muted) }, GridLayout.LayoutParams().apply {
++                width = dp(96)
++                height = dp(56)
++                setMargins(dp(6), dp(6), dp(6), dp(6))
++            })
++        }
++        if (controls.keypad) add(getString(R.string.simdialer_keypad)) { keypad = true; SimCallStore.setKeypadOpen(true); render() }
++        if (controls.route && service != null && (SimAudio.choices.isNotEmpty() || SimAudio.routes.isNotEmpty())) {
++            val currentRoute = SimAudio.route ?: SimAudio.EARPIECE
++            val simpleSpeaker = SimAudio.choices.size <= 2 && SimAudio.routes.all { it == SimAudio.EARPIECE || it == SimAudio.SPEAKER }
++            val label = when {
++                simpleSpeaker -> getString(R.string.simdialer_route_speaker)
++                currentRoute == SimAudio.BLUETOOTH && !SimAudio.currentLabel.isNullOrBlank() -> SimAudio.currentLabel!!
++                else -> routeLabel(currentRoute)
++            }
++            val highlighted = if (simpleSpeaker) currentRoute == SimAudio.SPEAKER else currentRoute != SimAudio.EARPIECE
++            add(label, highlighted) { chooseRoute(service) }
+         }
+         if (controls.hold) add(getString(R.string.simdialer_hold)) { SimCallStore.current()?.hold() }
+         if (controls.resume) add(getString(R.string.simdialer_resume)) { SimCallStore.current()?.unhold() }
+@@ -281,17 +303,22 @@
+         }
+     )
+ 
+-    /** Two routes: the other; more (a headset): which one. */
++    /** Two routes: the other; more (a headset or Bluetooth devices): choose which one. */
+     private fun chooseRoute(service: SimInCallService) {
+-        val routes = SimAudio.routes
+-        if (routes.size <= 2) {
++        val choices = SimAudio.choices.ifEmpty { SimAudio.routes.map { SimAudio.Choice(it) } }
++        if (choices.size <= 2 && SimAudio.routes.all { it == SimAudio.EARPIECE || it == SimAudio.SPEAKER }) {
+             SimAudio.next()?.let { SimAudio.request(service, it) }
+             return
+         }
++        val labels = choices.map { choice ->
++            val base = if (choice.route == SimAudio.BLUETOOTH && !choice.label.isNullOrBlank()) choice.label else routeLabel(choice.route)
++            val active = if (choice.id != null && SimAudio.currentId != null) choice.id == SimAudio.currentId else choice.route == SimAudio.route
++            if (active) "✓ $base" else base
++        }.toTypedArray()
+         ObscuredTouches.show(
+             AlertDialog.Builder(this)
+                 .setTitle(R.string.simdialer_route_title)
+-                .setItems(routes.map { routeLabel(it) }.toTypedArray()) { _, at -> SimAudio.request(service, routes[at]) }
++                .setItems(labels) { _, at -> SimAudio.requestChoice(service, choices[at]) }
+         )
+     }
+ 
+@@ -318,12 +345,12 @@
+             })
+         }
+         panel.addView(grid)
+-        panel.addView(button(getString(R.string.simdialer_hide_keypad), Color.rgb(44, 54, 70)) { keypad = false; render() })
++        panel.addView(button(getString(R.string.simdialer_hide_keypad), Color.rgb(44, 54, 70)) { keypad = false; SimCallStore.setKeypadOpen(false); render() })
+         return panel
      }
  
      /** The ring's Decline, Reply and Answer, or the call's End. */
@@ -2016,7 +2337,7 @@ index ddecda0..ecb1d66 100644
          val row = LinearLayout(this).apply {
              orientation = LinearLayout.HORIZONTAL
              gravity = Gravity.CENTER
-@@ -334,8 +339,8 @@ class SimCallActivity : Activity() {
+@@ -334,8 +361,8 @@
          fun add(view: View) = row.addView(view, LinearLayout.LayoutParams(0, dp(64), 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
          if (controls.decline) add(button(getString(R.string.simdialer_decline), red) { SimCallStore.decline(null) })
          if (controls.reply) add(button(getString(R.string.simdialer_reply), Color.rgb(44, 54, 70)) { reply() })
@@ -2027,33 +2348,30 @@ index ddecda0..ecb1d66 100644
          return row
      }
  
-@@ -396,11 +401,19 @@ class SimCallActivity : Activity() {
+@@ -394,19 +421,6 @@
+         }
+     }
  
-     /** The screen off at the ear while a call is live on the earpiece. */
-     private fun nearEar(on: Boolean) {
+-    /** The screen off at the ear while a call is live on the earpiece. */
+-    private fun nearEar(on: Boolean) {
 -        if (on == (proximity?.isHeld == true)) return
-+        val now = android.os.SystemClock.elapsedRealtime()
-+        if (!on && proximity == null) return
-+        if (on && !SimCallRules.renewEar(proximity?.isHeld == true, earExpires, now)) return
-         if (on) {
-             val power = getSystemService(PowerManager::class.java) ?: return
-             if (!power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
+-        if (on) {
+-            val power = getSystemService(PowerManager::class.java) ?: return
+-            if (!power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
 -            proximity = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "moqui:simcall").also { it.acquire(4 * 60 * 60 * 1000L) }
-+            val lock = proximity ?: power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "moqui:simcall").also {
-+                it.setReferenceCounted(false)
-+                proximity = it
-+            }
-+            // Renew before timeout without briefly turning the screen back on at the ear.
-+            lock.acquire(SimCallRules.EAR_LEASE_MS)
-+            earExpires = now + SimCallRules.EAR_LEASE_MS
-         } else {
-             proximity?.let { if (it.isHeld) it.release() }
-             proximity = null
+-        } else {
+-            proximity?.let { if (it.isHeld) it.release() }
+-            proximity = null
+-        }
+-    }
+-
+     companion object {
+         private const val TAG = "moqui-phone"
+         const val ACTION_ANSWER = "org.moqui.simdialer.ANSWER"
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt
-index 2a66033..b89095d 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt
-@@ -19,6 +19,14 @@ import java.util.Locale
+@@ -19,6 +19,28 @@
   * show by its own capabilities.
   */
  object SimCallRules {
@@ -2065,10 +2383,24 @@ index 2a66033..b89095d 100644
 +    fun renewEar(held: Boolean, expiresAt: Long, now: Long): Boolean =
 +        !held || expiresAt - now <= 60_000L
 +
++    /** Keep the ear proximity lock during dialing and active earpiece calls to block cheek touches. */
++    fun nearEarWanted(state: Int, keypad: Boolean, route: String?): Boolean =
++        !keypad && (state == STATE_ACTIVE || dialing(state)) && (route == null || route == "earpiece")
++
++    /** Strip long digit runs and non-ASCII noise from a Telecom disconnect reason before local storage. */
++    fun cleanReason(raw: String?): String {
++        val text = raw?.trim().orEmpty()
++        if (text.isEmpty()) return ""
++        val noNumbers = text.replace(Regex("\\+?\\d[\\d\\s().-]{2,}\\d"), "")
++        val safe = noNumbers.replace(Regex("[^A-Za-z0-9 _.:/-]"), " ")
++            .replace(Regex("\\s+"), " ").trim()
++        return if (safe.length <= 60) safe else safe.substring(0, 60).trim()
++    }
++
      // android.telecom.Call's states
      const val STATE_NEW = 0
      const val STATE_DIALING = 1
-@@ -100,6 +108,9 @@ object SimCallRules {
+@@ -100,6 +122,9 @@
      fun count(calls: List<Shown>): Int = calls.filter { !it.part }.ifEmpty { calls }.count { !ended(it.state) }
  
      /** Whether a call in [state] rings (its screen offers Answer). */
@@ -2079,32 +2411,50 @@ index 2a66033..b89095d 100644
  
      /** Whether a call in [state] is over. */
 diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
-index df08675..da314c5 100644
 --- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
 +++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
-@@ -43,7 +43,10 @@ class SimInCallService : InCallService() {
+@@ -13,6 +13,8 @@
+ import android.os.Build
+ import android.os.Handler
+ import android.os.Looper
++import android.os.PowerManager
++import android.os.SystemClock
+ import android.provider.ContactsContract
+ import android.telecom.Call
+ import android.telecom.CallAudioState
+@@ -43,11 +45,12 @@
      }
  
      override fun onDestroy() {
 -        if (SimCallStore.service === this) SimCallStore.service = null
-+        if (SimCallStore.service === this) {
-+            SimCallNotifications.clear(this)
-+            SimCallStore.service = null
-+        }
++        SimCallStore.serviceDestroyed(this)
          super.onDestroy()
      }
  
-@@ -87,6 +90,9 @@ object SimCallStore {
+     override fun onCallAdded(call: Call) {
++        SimAudio.sync(this)
+         SimCallStore.added(this, call)
+     }
+ 
+@@ -87,6 +90,17 @@
      var service: SimInCallService? = null
      /** The application context, from the first call (for the emergency window's record). */
      private var app: Context? = null
 +    private val tokens = HashMap<Call, String>()
 +    private val requested = HashMap<Call, String>()
++    private val callRoutes = HashMap<Call, ArrayList<String>>()
++    private val callMutes = HashMap<Call, Int>()
++    private val callHolds = HashMap<Call, Int>()
++    private val callWasHeld = HashSet<Call>()
++    private var proximity: PowerManager.WakeLock? = null
++    private var earExpires = 0L
++    private var keypadOpen = false
++    private val earRenew = Runnable { app?.let { updateProximity(it) } }
 +    fun token(call: Call): String = tokens.getValue(call)
      private val callbacks = HashMap<Call, Call.Callback>()
      private val listeners = LinkedHashSet<() -> Unit>()
      private val names = HashMap<String, String>()
-@@ -222,12 +228,13 @@ object SimCallStore {
+@@ -222,12 +236,13 @@
      fun added(context: Context, call: Call) {
          val app = context.applicationContext
          this.app = app
@@ -2120,14 +2470,14 @@ index df08675..da314c5 100644
              override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: List<Call>) = changed(app)
              // Merge: the calls merged become the conference's parts, and a part left alone a call again
              override fun onParentChanged(call: Call, parent: Call?) = changed(app)
-@@ -244,11 +251,59 @@ object SimCallStore {
+@@ -244,20 +259,162 @@
              SimHandoff.added(app, call, number(call), ringing, emergencyCallback(call) || emergency(app, call))
          } catch (_: Exception) { log("Call handoff unavailable") }
          changed(app)
 +        record(app, call)
          if (!ringing) SimCallActivity.open(app, false)
-     }
- 
++    }
++
 +    // Write at connection as well as disconnect. A process exit can prevent the removal callback.
 +    private fun record(context: Context, call: Call, removed: Boolean = false) {
 +        if (call !in tokens || call.parent != null) return
@@ -2158,29 +2508,142 @@ index df08675..da314c5 100644
 +                val wifi = details.hasProperty(Call.Details.PROPERTY_WIFI)
 +                if (row.has("wifi") && row.optBoolean("wifi") != wifi) row.put("switch", System.currentTimeMillis())
 +                row.put("wifi", wifi)
++                row.put("hd", details.hasProperty(Call.Details.PROPERTY_HIGH_DEF_AUDIO))
++                if (state == Call.STATE_HOLDING) {
++                    if (callWasHeld.add(call)) callHolds[call] = (callHolds[call] ?: 0) + 1
++                } else {
++                    callWasHeld.remove(call)
++                }
 +            }
++            val routesList = callRoutes.getOrPut(call) { ArrayList() }
++            SimAudio.route?.let { currentRoute ->
++                if (routesList.lastOrNull() != currentRoute && routesList.size < 12) routesList.add(currentRoute)
++            }
++            if (routesList.isNotEmpty()) row.put("routes", org.json.JSONArray(routesList))
++            row.put("mutes", callMutes[call] ?: 0)
++            row.put("holds", callHolds[call] ?: 0)
 +            if (!row.has("pid")) row.put("pid", android.os.Process.myPid())
 +            requested[call]?.let { row.put("action", it) }
 +            if (ended || removed) {
 +                if (!row.has("end")) row.put("end", System.currentTimeMillis())
-+                details.disconnectCause?.code?.let { if (it != 0 || !row.has("cause")) row.put("cause", it) }
++                if (!row.has("mutedEnd")) row.put("mutedEnd", SimAudio.muted)
++                details.disconnectCause?.let { cause ->
++                    if (cause.code != 0 || !row.has("cause")) row.put("cause", cause.code)
++                    val reason = SimCallRules.cleanReason(cause.reason ?: cause.label?.toString())
++                    if (reason.isNotEmpty() && !row.has("causeReason")) row.put("causeReason", reason)
++                }
 +            }
 +            if (row.toString() == before) return
 +            val next = org.json.JSONArray().put(row)
 +            for (i in 0 until keep.length()) next.put(keep.get(i))
 +            prefs.edit().clear().putString("history", next.toString()).apply()
 +        }.onFailure { log("Call end details unavailable") }
-+    }
-+
+     }
+ 
      fun removed(context: Context, call: Call) {
          val app = context.applicationContext
 +        record(app, call, true)
 +        tokens.remove(call)
 +        requested.remove(call)
++        callRoutes.remove(call)
++        callMutes.remove(call)
++        callHolds.remove(call)
++        callWasHeld.remove(call)
          callbacks.remove(call)?.let { call.unregisterCallback(it) }
          calls.remove(call)
          SimHandoff.removed(app, call)
-@@ -303,22 +358,26 @@ object SimCallStore {
+-        if (calls.isEmpty()) SimAudio.reset()
++        if (calls.isEmpty()) {
++            keypadOpen = false
++            SimAudio.reset()
++        }
+         changed(app)
+     }
+ 
+-    /** The route or mute changed: the screen reads them again. */
++    /** Unbind cleanup: clear call notifications, ear proximity lock and cached audio endpoints. */
++    fun serviceDestroyed(owner: SimInCallService) {
++        if (service === owner) {
++            SimCallNotifications.clear(owner)
++            service = null
++            releaseProximity()
++            SimAudio.clearAll()
++        }
++    }
++
++    /** Record route changes for the active call (generic route type only, no device names). */
++    fun noteRoute(route: String?) {
++        if (route == null) return
++        val call = current() ?: return
++        val list = callRoutes.getOrPut(call) { ArrayList() }
++        if (list.lastOrNull() != route && list.size < 12) list.add(route)
++        app?.let { record(it, call) }
++    }
++
++    /** Record mute-on transitions for the active call. */
++    fun noteMute(muted: Boolean) {
++        val call = current() ?: return
++        if (muted) callMutes[call] = (callMutes[call] ?: 0) + 1
++        app?.let { record(it, call) }
++    }
++
++    /** In-call DTMF keypad state; pauses ear blanking only while the dialpad is open. */
++    fun setKeypadOpen(open: Boolean) {
++        if (keypadOpen == open) return
++        keypadOpen = open
++        app?.let { updateProximity(it) }
++    }
++
++    private fun releaseProximity() {
++        main.removeCallbacks(earRenew)
++        proximity?.let {
++            if (it.isHeld) it.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
++        }
++        proximity = null
++        earExpires = 0L
++    }
++
++    /** Own the ear proximity wake lock across screen sleep and dialing until the call ends or leaves earpiece. */
++    private fun updateProximity(context: Context) {
++        val call = current()
++        val want = call != null && SimCallRules.nearEarWanted(state(call), keypadOpen, SimAudio.route)
++        if (!want) {
++            releaseProximity()
++            return
++        }
++        val now = SystemClock.elapsedRealtime()
++        if (SimCallRules.renewEar(proximity?.isHeld == true, earExpires, now)) {
++            val power = context.getSystemService(PowerManager::class.java) ?: return
++            if (!power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
++            val lock = proximity ?: power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "moqui:simcall").also {
++                it.setReferenceCounted(false)
++                proximity = it
++            }
++            lock.acquire(SimCallRules.EAR_LEASE_MS)
++            earExpires = now + SimCallRules.EAR_LEASE_MS
++        }
++        main.removeCallbacks(earRenew)
++        main.postDelayed(earRenew, 30 * 60 * 1000L)
++    }
++
++    /** The route or mute changed: refresh proximity lock, notification and screen. */
+     fun audioChanged() {
++        app?.let { context ->
++            updateProximity(context)
++            alert(context, current())
++        }
+         for (listener in listeners.toList()) listener()
+     }
+ 
+@@ -273,6 +430,7 @@
+ 
+     private fun changed(context: Context) {
+         val call = current()
++        updateProximity(context)
+         alert(context, call)
+         tell(context, call)
+         for (listener in listeners.toList()) listener()
+@@ -297,22 +455,26 @@
      }
  
      /** Answer the ringing call (the screen's Answer, the notification's), audio only. */
@@ -2213,7 +2676,7 @@ index df08675..da314c5 100644
      }
  
      fun log(message: String) = Log.i(TAG, message)
-@@ -357,13 +416,15 @@ object SimCallNotifications {
+@@ -351,13 +513,15 @@
          manager.createNotificationChannels(listOf(ring, ongoing))
      }
  
@@ -2233,7 +2696,7 @@ index df08675..da314c5 100644
          PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
      )
  
-@@ -375,22 +436,39 @@ object SimCallNotifications {
+@@ -369,22 +533,39 @@
          false
      }
  
@@ -2279,7 +2742,7 @@ index df08675..da314c5 100644
          val state = SimCallStore.state(call)
          val builder = if (SimCallRules.ringing(state)) {
              val ring = NotificationCompat.Builder(context, RING)
-@@ -400,13 +478,14 @@ object SimCallNotifications {
+@@ -394,13 +575,14 @@
                  .setOngoing(true)
                  .setContentIntent(open)
                  .setOnlyAlertOnce(true)
@@ -2297,18 +2760,23 @@ index df08675..da314c5 100644
              }
          } else {
              val connect = call.details?.connectTimeMillis ?: 0L
-@@ -416,13 +495,31 @@ object SimCallNotifications {
+@@ -410,13 +592,34 @@
                  .setOngoing(true)
                  .setOnlyAlertOnce(true)
                  .setContentTitle(who)
+-                .setContentText(context.getString(if (state == SimCallRules.STATE_HOLDING) R.string.simdialer_on_hold else R.string.simdialer_on_a_call))
 +                .setStyle(NotificationCompat.CallStyle.forOngoingCall(person, action(context, call, 4, SimCallActionReceiver.END)))
-                 .setContentText(context.getString(if (state == SimCallRules.STATE_HOLDING) R.string.simdialer_on_hold else R.string.simdialer_on_a_call))
++                .setContentText(
++                    context.getString(if (state == SimCallRules.STATE_HOLDING) R.string.simdialer_on_hold else R.string.simdialer_on_a_call) +
++                        if (SimAudio.muted) " · Muted" else ""
++                )
                  .setUsesChronometer(connect > 0)
                  .setWhen(if (connect > 0) connect else System.currentTimeMillis())
                  .setContentIntent(open)
 -                .addAction(0, context.getString(R.string.simdialer_end), action(context, 4, SimCallActionReceiver.END))
-         }
+-        }
 -        manager.notify(if (ringing) RING_ID else ONGOING_ID, builder.build())
++        }
 +        val publicView = NotificationCompat.Builder(context, channel)
 +            .setSmallIcon(android.R.drawable.sym_action_call)
 +            .setCategory(NotificationCompat.CATEGORY_CALL)

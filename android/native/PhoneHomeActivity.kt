@@ -306,9 +306,30 @@ class PhoneHomeActivity : ComponentActivity() {
                 val date = java.text.SimpleDateFormat("MMM d, HH:mm:ss", java.util.Locale.getDefault())
                 buildString {
                     append(date.format(java.util.Date(start)))
-                    if (end > 0) append(" · $duration\nAndroid: $reason ($code)")
-                    else append(" · No end recorded")
+                    if (end > 0) {
+                        append(" · $duration\nAndroid: $reason ($code)")
+                        val detail = row.optString("causeReason").trim()
+                        if (detail.isNotEmpty()) append(" · $detail")
+                    } else append(" · No end recorded")
                     append("\nMR Phone End: " + row.optString("action").ifBlank { "No request recorded" })
+                    val routes = row.optJSONArray("routes")
+                    val audioParts = mutableListOf<String>()
+                    if (routes != null && routes.length() > 0) {
+                        audioParts.add((0 until routes.length()).joinToString(" → ") { routes.optString(it) })
+                    }
+                    if (row.has("hd")) audioParts.add(if (row.optBoolean("hd")) "HD Voice" else "Standard voice")
+                    if (audioParts.isNotEmpty()) append("\nAudio: " + audioParts.joinToString(" · "))
+                    if (row.has("mutes") || row.has("mutedEnd")) {
+                        val mutes = row.optInt("mutes", 0)
+                        val mutedEnd = row.optBoolean("mutedEnd", false)
+                        append("\nMute: " + when {
+                            mutes == 0 && !mutedEnd -> "None"
+                            mutes == 1 -> "1 time" + if (mutedEnd) " (ended muted)" else ""
+                            else -> "$mutes times" + if (mutedEnd) " (ended muted)" else ""
+                        })
+                    }
+                    val holds = row.optInt("holds", 0)
+                    if (holds > 0) append("\nHold: " + if (holds == 1) "1 time" else "$holds times")
                     if (row.has("wifi")) append(if (row.optBoolean("wifi")) "\nWi-Fi calling reported" else "\nWi-Fi calling not reported")
                     if (row.has("switch")) append(" · changed at " + date.format(java.util.Date(row.optLong("switch"))))
                     if (exit != null) {

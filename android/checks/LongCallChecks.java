@@ -33,6 +33,26 @@ class LongCallChecks {
         check(rules.duration(1, 93600001).equals("26:00:00"));
         check(rules.acceptsEnd("live", "live", 4));
         for (int state : new int[]{2, 7, 10, 13}) check(!rules.acceptsEnd("live", "live", state));
-        System.out.println("26 simulated hours, proximity renewal, timestamps and stale End checks passed");
+        // Ear proximity lock stays held while dialing, connecting, and active on earpiece (even if the activity stops).
+        check(rules.nearEarWanted(SimCallRules.STATE_DIALING, false, null));
+        check(rules.nearEarWanted(SimCallRules.STATE_DIALING, false, "earpiece"));
+        check(rules.nearEarWanted(SimCallRules.STATE_CONNECTING, false, "earpiece"));
+        check(rules.nearEarWanted(SimCallRules.STATE_ACTIVE, false, "earpiece"));
+        check(rules.nearEarWanted(SimCallRules.STATE_ACTIVE, false, null));
+        check(!rules.nearEarWanted(SimCallRules.STATE_ACTIVE, true, "earpiece"));
+        check(!rules.nearEarWanted(SimCallRules.STATE_ACTIVE, false, "speaker"));
+        check(!rules.nearEarWanted(SimCallRules.STATE_ACTIVE, false, "bluetooth"));
+        check(!rules.nearEarWanted(SimCallRules.STATE_ACTIVE, false, "wired"));
+        check(!rules.nearEarWanted(SimCallRules.STATE_RINGING, false, "earpiece"));
+        check(!rules.nearEarWanted(SimCallRules.STATE_HOLDING, false, "earpiece"));
+        check(!rules.nearEarWanted(SimCallRules.STATE_DISCONNECTED, false, "earpiece"));
+        check(!rules.nearEarWanted(SimCallRules.STATE_SELECT_PHONE_ACCOUNT, false, "earpiece"));
+        // Disconnect reason sanitization preserves carrier/IMS codes while stripping phone numbers.
+        check(rules.cleanReason(null).isEmpty());
+        check(rules.cleanReason("RTP_TIMEOUT").equals("RTP_TIMEOUT"));
+        check(rules.cleanReason("SIP 487").equals("SIP 487"));
+        check(rules.cleanReason("Remote +1 (801) 555-0142 ended").equals("Remote ended"));
+        check(rules.cleanReason("A".repeat(80)).length() == 60);
+        System.out.println("26 simulated hours, proximity lock, disconnect reason, timestamps and stale End checks passed");
     }
 }
