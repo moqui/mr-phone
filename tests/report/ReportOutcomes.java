@@ -33,6 +33,13 @@ public final class ReportOutcomes {
         return snapshot.isEmpty() ? new JSONObject() : new JSONObject(snapshot).getJSONArray("events").getJSONObject(0);
     }
 
+    private static JSONObject event(Diagnostics d, String code) throws Exception {
+        d.reports(true, ROUTE, 1);
+        d.record(code, 2);
+        String snapshot = d.snapshot(ROUTE, 3);
+        return snapshot.isEmpty() ? new JSONObject() : new JSONObject(snapshot).getJSONArray("events").getJSONObject(0);
+    }
+
     private static int closedPort() throws Exception {
         try (java.net.ServerSocket socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
             return socket.getLocalPort();
@@ -64,6 +71,13 @@ public final class ReportOutcomes {
         for (String[] row : expected)
             check(row[1].equals(event(row[0]).optString("action")), row[0] + " records " + row[1]);
         check("failed".equals(event("F02").optString("outcome")), "unknown code keeps its outcome");
+        // A two-character family wins over its letter; the letter still covers the 0 family.
+        java.util.Map<String,String> families = Diagnostics.table("S","test.letter", "S1","test.family");
+        check("test.family".equals(event(new Diagnostics(families), "S12").optString("action")), "S12 uses the S1 family");
+        check("failed".equals(event(new Diagnostics(families), "S12").optString("outcome")), "S12 keeps its outcome");
+        check("test.letter".equals(event(new Diagnostics(families), "S02").optString("action")), "S02 still uses the S letter");
+        check(event(new Diagnostics(families), "S22").length() == 0, "S22 without a family is not recorded");
+        check(event(new Diagnostics(families), "S16").length() == 0, "S16 has no outcome and is not recorded");
         String[] foreign = {"map.", "finance.", "code.", "keyboard.", "budget.", "workspace.", "input."};
         for (char letter : "IDSUFLW".toCharArray())
             for (int n = 0; n <= ("LW".indexOf(letter) >= 0 ? 2 : 5); n++) {

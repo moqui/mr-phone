@@ -996,7 +996,7 @@ new file mode 100644
 index 000000000..57dce52dc
 --- /dev/null
 +++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java
-@@ -0,0 +1,603 @@
+@@ -0,0 +1,607 @@
 +// This software is in the public domain under CC0 1.0 Universal plus a Grant of Patent License.
 +package org.moqui.mobile;
 +
@@ -1468,8 +1468,10 @@ index 000000000..57dce52dc
 +        for (int i = 0; i < pairs.length; i += 2) out.put(pairs[i], pairs[i+1]);
 +        return java.util.Collections.unmodifiableMap(out);
 +    }
++    /** A two-character family (such as "S1") wins over its letter ("S"). */
 +    String operation(String code) {
-+        String action = operations.get(code.substring(0,1));
++        String action = code.length() > 1 ? operations.get(code.substring(0,2)) : null;
++        if (action == null) action = operations.get(code.substring(0,1));
 +        return action == null ? "ui.unknown" : action;
 +    }
 +    /** Keep the last delivery reason code while diagnostics are on. */
@@ -1539,13 +1541,15 @@ index 000000000..57dce52dc
 +                case 'F': step="system"; break;
 +                default: step="input";
 +                }
-+                switch (code.substring(1)) {
-+                case "00": break;
-+                case "01": outcome="ok"; break;
-+                case "02": outcome="failed"; break;
-+                case "03": outcome="blocked"; break;
-+                case "04": outcome="timeout"; break;
-+                case "05": outcome="cancelled"; break;
++                // The middle digit names a family; only 0 and the families in the table are known.
++                if (code.charAt(1) != '0' && !operations.containsKey(code.substring(0,2))) return -1;
++                switch (code.substring(2)) {
++                case "0": break;
++                case "1": outcome="ok"; break;
++                case "2": outcome="failed"; break;
++                case "3": outcome="blocked"; break;
++                case "4": outcome="timeout"; break;
++                case "5": outcome="cancelled"; break;
 +                default: return -1;
 +                }
 +            }
