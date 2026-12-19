@@ -1,5 +1,6 @@
 # The gate: one required check for the default branch ruleset (docs/ruleset.json).
-# Each job runs tests that need no secrets, no emulator and no Android build.
+# Each job runs tests that need no secrets, no emulator and no Android build. Local run of the journeys and
+# contracts: test/run-journeys.sh (see its header).
 # No retries: a test that fails once fails the gate.
 name: gate
 
@@ -78,10 +79,30 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s companion -p 'test_*.py'
 
+  journeys:
+    name: journeys
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      # The story journeys and the place-answers contract compile the released sources on the host JVM against fakes
+      # of the Android classes: the SIM plugins of the pinned framework revision (fetched from GitHub, release patches
+      # applied) and android/native. The Kotlin, JUnit and org.json jars come from Maven Central with pinned SHA-256.
+      # --planted proves that each planted break of test/journeys/planted-breaks.txt turns its steps red;
+      # --existing runs the older host tests.
+      - name: Story journeys, contract, planted breaks and the host tests
+        run: |
+          set -eu
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          test -f "$ANDROID_JAR"
+          bash test/run-journeys.sh --existing --planted
+
   gate:
     name: gate
     if: ${{ always() }}
-    needs: [lock, report, companion]
+    needs: [lock, report, companion, journeys]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
