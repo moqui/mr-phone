@@ -1,0 +1,75 @@
+package org.moqui.simsms
+
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.telephony.SmsManager
+import fake.Phone
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicInteger
+
+/** SimSms: its actions and its own broadcasts are the released code; the sends go to the fake phone. */
+object SimSms {
+//@slice crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSms.kt | const val ACTION_SENT
+//@slice crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSms.kt | const val ACTION_DELIVERED
+//@slice crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSms.kt | const val ACTION_MMS_SENT
+//@slice crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSms.kt | const val ACTION_MMS_DOWNLOADED
+//@slice crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSms.kt | const val ACTION_MMS_ACKED
+    private val requests = AtomicInteger(100)
+//@slice crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSms.kt | fun fillInFlags(): Int =
+//@slice crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSms.kt | fun ownBroadcast(
+    fun call(context: Context, method: String, json: String): String {
+        if (method != "sendText") return "{}"
+        val args = JSONObject(json)
+        Phone.now.textsSent.add(args.getString("number") + ": " + args.getString("text"))
+        val error = Phone.now.sendError
+        return if (error != null) JSONObject().put("error", error).toString() else JSONObject().put("rowId", 1).toString()
+    }
+    fun mmsDir(context: Context): java.io.File = java.io.File(context.cacheDir, "sim-sms").apply { mkdirs() }
+    fun countryOf(context: Context, subId: Int?): String = "US"
+    fun acknowledge(context: Context, subId: Int?, transactionId: String, byHand: Boolean = false, deferred: Boolean = false) {}
+    fun smsManager(context: Context, subId: Int): SmsManager = SmsManager()
+}
+
+object SimRole { fun held(context: Context): Boolean = Phone.now.smsRole }
+
+/** The library's Rust: notify every text (no Blocked list here) and take the reply. */
+object SimSmsNative {
+    const val TAG = "moqui-sim"
+    fun ensure(context: Context): Boolean = true
+    fun received(row: String): String? = JSONObject().put("notify", Phone.now.screenLook != 1).toString()
+    fun outgoing(row: String) {}
+    fun sent(tag: String, count: Int, resultCode: Int): String? = "{}"
+    fun delivered(tag: String, ok: Boolean) {}
+    fun mmsSent(tag: String, resultCode: Int, conf: ByteArray?): String? = "{}"
+    fun mmsDownloaded(pdu: ByteArray): String? = "{}"
+    fun reply(json: String): String? { Phone.now.replies.add(json); return "{}" }
+}
+
+/** Android's message store, as the receivers write it. */
+object SimProvider {
+    private val rows = HashMap<Long, JSONObject>()
+    private var next = 1L
+    fun writeReceivedSms(context: Context, from: String, body: String, sentAt: Long, subId: Int?): Long {
+        val id = next++
+        rows[id] = JSONObject().put("id", id).put("threadId", 7).put("date", sentAt).put("text", body)
+            .put("subId", subId ?: JSONObject.NULL).put("sender", JSONObject().put("raw", from)).put("parts", JSONArray())
+        Phone.now.provider.add("inbox $from: $body")
+        Phone.now.posts.add("store inbox")
+        return id
+    }
+    fun rowJson(context: Context, kind: String, id: Long): JSONObject? = rows[id]
+    fun recipients(context: Context, threadId: Long): List<String> = listOf("+15550100")
+    fun markRead(context: Context, threadId: Long) { Phone.now.provider.add("read $threadId") }
+    fun setSmsSent(context: Context, id: Long, ok: Boolean, code: Int) {}
+    fun setSmsDelivered(context: Context, id: Long, ok: Boolean) {}
+    fun setMmsSent(context: Context, id: Long, ok: Boolean, messageId: String?) {}
+    fun writeRetrieved(context: Context, fetched: JSONObject, notificationId: Long, subId: Int?): Long? = null
+    fun setNotificationFailed(context: Context, id: Long, status: Int) {}
+}
+
+class SimComposeActivity : Activity()

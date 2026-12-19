@@ -1,0 +1,11 @@
+# SimCalls.place answers and the keypad message: <case> | <answer> | <keypad shows>
+one SIM, placed | state=placed emergency=false reason=null | -
+no SIM line chosen | state=goOn emergency=false reason=null | n/a
+SIM account gone | state=refused emergency=false reason=noSim | n/a
+Telecom refuses for permission | state=refused emergency=false reason=permission | Call could not start. Check your SIM and phone permissions.
+Telecom fails | state=refused emergency=false reason=failed | Call could not start. Check your SIM and phone permissions.
+no Telecom | state=refused emergency=false reason=noTelecom | No SIM available. Check your SIM and phone permissions.
+emergency, placed | state=placed emergency=true reason=null | -
+emergency, refused, dialer opens | state=dialer emergency=true reason=permission | -
+emergency, refused, no other dialer | state=refused emergency=true reason=permission | Call failed. Use the system emergency dialer.
+emergency, no Telecom | state=dialer emergency=true reason=noTelecom | -

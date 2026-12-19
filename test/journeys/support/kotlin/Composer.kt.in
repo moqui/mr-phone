@@ -1,0 +1,120 @@
+package org.moqui.mobile
+
+// A carrier conversation of LocalChats on the host JVM: its composer, its drafts, its Send and its bubbles, as the
+// released thread() makes them (the //@slice lines are copied unchanged by test/journeys/support/Slice.java). The
+// test's own parts: the phone's message store (the rows a step passes), the worker (a queue a step runs), the RCS and
+// MMS paths, which no step here takes, and the send icon drawing (updateSend).
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.text.InputType
+import android.provider.Telephony
+import android.telephony.SubscriptionManager
+import android.view.View
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.widget.doAfterTextChanged
+import org.json.JSONObject
+import org.moqui.simsms.SimRole
+import org.moqui.simsms.SimSms
+import java.util.UUID
+
+internal class MmsFile(val name: String, val mime: String, val data: ByteArray)
+
+internal object MmsText {
+    class UnknownResult : Exception()
+    class TooLarge(val limit: Int) : Exception()
+    fun send(host: android.content.Context, threadId: Long, numbers: List<String>, text: String, sub: Int, attachment: MmsFile?, complete: (Throwable?) -> Unit) {
+        complete(IllegalStateException("No MMS on the test phone"))
+    }
+}
+
+/** The worker thread of LocalChats, as a queue: a step runs what was handed to it, in order. */
+class Worker : java.util.concurrent.Executor {
+    val tasks = ArrayList<Runnable>()
+    override fun execute(task: Runnable) { tasks.add(task) }
+    fun runAll() { while (tasks.isNotEmpty()) tasks.removeAt(0).run() }
+}
+
+class Composer(private val host: PhoneHomeActivity) {
+//@slice android/native/LocalChats.kt | private data class Row(
+//@slice android/native/LocalChats.kt | private val drafts = mutableMapOf
+//@slice android/native/LocalChats.kt | private fun allowed(permission: String)
+    val worker = Worker()
+    private var attached: Pair<String, MmsFile>? = null
+    private var visible = true
+    private var peer: String? = null
+    private var renderRows: ((List<Row>) -> Unit)? = null
+    private var shown = emptyList<Row>()
+    private val rcs: RcsInbox? = null
+    private val voice = object { fun start(done: (MmsFile) -> Unit) { host.toast("recording") } }
+    private val microphone = object { fun launch(permission: String) { host.requestPermissions(arrayOf(permission), 74) } }
+    var loads = 0
+    private fun load() { loads++ }
+    private fun render() {}
+    private fun recipient(raw: String) = raw
+    private fun name(raw: String) = raw
+
+    val panel = LinearLayout(host)
+    lateinit var input: EditText
+    lateinit var status: TextView
+    lateinit var send: ImageButton
+    lateinit var list: LinearLayout
+
+    /** A row of Android's message store: type 1 received, 2 sent, 4 or 6 sending, 5 failed. */
+    fun show(rows: List<Triple<Long, String, Int>>) {
+        shown = rows.map { (id, text, type) -> Row(id, "+15550100", text, 1_000L * id, type) }
+        renderRows?.invoke(shown)
+    }
+
+    /** The conversation with [raw] opened, as thread() makes its composer, Send and bubbles. */
+    fun open(raw: String): Unit = with(host) {
+        panel.removeAllViews()
+        val address: String? = raw
+        val mms: Row? = null
+        val useRcs = false
+//@slice android/native/LocalChats.kt | val file = attached?.takeIf
+//@slice android/native/LocalChats.kt | val simRoute = if
+//@slice android/native/LocalChats.kt | val route = if (useRcs)
+//@slice android/native/LocalChats.kt | val input = messageField(
+        val list = box()
+        panel.addView(list, size(0, 1f))
+//@slice android/native/LocalChats.kt | val status = caption("")
+        panel.addView(status, size())
+        val title = raw
+        val seen = 0L
+        val canReply = true
+        renderRows = { rows ->
+            list.removeAllViews()
+//@slice android/native/LocalChats.kt | val simRows = rows.asReversed().map {
+            bubbles(list, simRows, title, if (canReply) input else null, route)
+        }
+        val send = sendButton {}
+//@slice android/native/LocalChats.kt | send.contentDescription = "Send $route"
+//@slice android/native/LocalChats.kt | val draftKey = if (useRcs)
+//@slice android/native/LocalChats.kt | fun voiceMode() =
+        fun updateSend() {
+            send.ready(input.isEnabled && (voiceMode() || input.text.isNotBlank() || file != null) && (!useRcs || rcs?.registered == true))
+        }
+//@slice android/native/LocalChats.kt | input.doAfterTextChanged { drafts[draftKey]
+//@slice android/native/LocalChats.kt | input.setText(drafts[draftKey].orEmpty())
+//@slice android/native/LocalChats.kt | var approved = false
+//@slice android/native/LocalChats.kt | send.setOnClickListener {
+        panel.addView(input, size())
+        panel.addView(send, size())
+        updateSend()
+        renderRows?.invoke(shown)
+        this@Composer.input = input
+        this@Composer.status = status
+        this@Composer.send = send
+        this@Composer.list = list
+    }
+}
+
+//@slice android/native/PhoneStyle.kt | fun PhoneHomeActivity.messageField(
+//@slice android/native/PhoneStyle.kt | fun PhoneHomeActivity.sendButton(
