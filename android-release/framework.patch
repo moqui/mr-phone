@@ -1025,7 +1025,7 @@ index 000000000..57dce52dc
 +    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
 +    // Each code family names one operation of this app. Other codes record ui.unknown.
 +    static final java.util.Map<String,String> OPERATIONS = Diagnostics.table(
-+        "S","phone.notification.show");
++        "S","phone.notification.show", "S1","phone.call.place", "F1","phone.call.place");
 +    private static final Diagnostics recorder = new Diagnostics(OPERATIONS);
 +    static long now() { return System.nanoTime()/1000000L; }
 +    private static final String ENABLED="report-telemetry";

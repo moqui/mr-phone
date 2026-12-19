@@ -533,12 +533,19 @@ class PhoneHomeActivity : ComponentActivity() {
         show("Chats")
         messages.compose(number)
     }
+    /** A call that did not start keeps the keypad digits, so the person can try again. */
+    private fun showCallOutcome(result: JSONObject) {
+        val outcome = CallOutcome.of(result.optString("state"), if (result.isNull("reason")) null else result.optString("reason"),
+            result.optBoolean("emergency"))
+        outcome.code?.let { IssueReport.trace(it) }
+        outcome.message?.let { toast(it) }
+    }
     internal fun call(raw: String) {
         val number = PhoneNumberUtils.stripSeparators(raw)
         if (number.isBlank()) { toast("Enter a number."); return }
         if (!number.matches(Regex("[+0-9*#,;]+"))) { toast("Check the number."); return }
         if (SimCalls.isEmergency(this, number)) {
-            if (JSONObject(SimCalls.place(this, number, -1)).optString("state") == "refused") toast("Call failed. Use the system emergency dialer.")
+            showCallOutcome(JSONObject(SimCalls.place(this, number, -1)))
             return
         }
         if (!SimRole.held(this)) {
@@ -552,8 +559,7 @@ class PhoneHomeActivity : ComponentActivity() {
         }
         val lines = JSONArray(SimCalls.lines(this))
         fun place(index: Int) {
-            val result = JSONObject(SimCalls.place(this, number, lines.getJSONObject(index).getLong("subId")))
-            if (result.optString("state") != "placed") toast("Call could not start. Check your SIM and phone permissions.")
+            showCallOutcome(JSONObject(SimCalls.place(this, number, lines.getJSONObject(index).getLong("subId"))))
         }
         when (lines.length()) {
             0 -> toast("No SIM available. Check your SIM and phone permissions.")
