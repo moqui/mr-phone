@@ -49,7 +49,7 @@ These are acceptance steps. They do not certify device or carrier behavior.
 ## Call failures
 
 When a SIM call does not start, the app shows why: no permission, SIM not available, no calling service, or another failure.
-The keypad keeps the number. The session recorder gets a fixed code (`S03`, `F03`, `F02` or `S02`), never the number.
+The keypad keeps the number. The session recorder gets a fixed code under `phone.call.place` (`S11` placed, `S13`, `F13`, `F12` or `S12`), never the number.
 Run `javac -d out android/native/CallOutcome.java android/checks/CallOutcomeChecks.java` with JDK 21.
 Then run `java -cp out CallOutcomeChecks android/native/PhoneHomeActivity.kt`.
 

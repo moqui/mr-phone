@@ -21,15 +21,15 @@ class CallOutcomeChecks {
     public static void main(String[] args) throws Exception {
         CallOutcome placed = CallOutcome.of("placed", null, false);
         check("a placed call shows nothing", placed.message == null);
-        check("a placed call records S01", "S01".equals(placed.code));
-        expect("refused for permission", CallOutcome.of("refused", "permission", false), "S03", "allow Phone");
-        expect("refused for no SIM", CallOutcome.of("refused", "noSim", false), "F03", "SIM");
-        expect("refused without Telecom", CallOutcome.of("refused", "noTelecom", false), "F02", "cannot make calls");
-        expect("refused for another failure", CallOutcome.of("refused", "failed", false), "S02", "did not start");
-        expect("refused with no reason", CallOutcome.of("refused", null, false), "S02", "did not start");
-        expect("unexpected state", CallOutcome.of("goOn", null, false), "S02", "did not start");
-        expect("emergency refused", CallOutcome.of("refused", "failed", true), "S02", "system emergency dialer");
-        expect("emergency in the phone's dialer", CallOutcome.of("dialer", "permission", true), "S03", "Tap Call there");
+        check("a placed call records S11", "S11".equals(placed.code));
+        expect("refused for permission", CallOutcome.of("refused", "permission", false), "S13", "allow Phone");
+        expect("refused for no SIM", CallOutcome.of("refused", "noSim", false), "F13", "SIM");
+        expect("refused without Telecom", CallOutcome.of("refused", "noTelecom", false), "F12", "cannot make calls");
+        expect("refused for another failure", CallOutcome.of("refused", "failed", false), "S12", "did not start");
+        expect("refused with no reason", CallOutcome.of("refused", null, false), "S12", "did not start");
+        expect("unexpected state", CallOutcome.of("goOn", null, false), "S12", "did not start");
+        expect("emergency refused", CallOutcome.of("refused", "failed", true), "S12", "system emergency dialer");
+        expect("emergency in the phone's dialer", CallOutcome.of("dialer", "permission", true), "S13", "Tap Call there");
         check("messages are different per reason", !CallOutcome.of("refused", "permission", false).message
                 .equals(CallOutcome.of("refused", "noSim", false).message));
 

@@ -61,6 +61,11 @@ public final class ReportOutcomes {
             {"S01","phone.notification.show"},
             {"S02","phone.notification.show"},
             {"S03","phone.notification.show"},
+            {"S11","phone.call.place"},
+            {"S12","phone.call.place"},
+            {"S13","phone.call.place"},
+            {"F12","phone.call.place"},
+            {"F13","phone.call.place"},
             {"I02","ui.unknown"},
             {"D02","ui.unknown"},
             {"U02","ui.unknown"},
@@ -71,6 +76,9 @@ public final class ReportOutcomes {
         for (String[] row : expected)
             check(row[1].equals(event(row[0]).optString("action")), row[0] + " records " + row[1]);
         check("failed".equals(event("F02").optString("outcome")), "unknown code keeps its outcome");
+        check("blocked".equals(event("S13").optString("outcome")) && "service".equals(event("S13").optString("step")),
+            "S13 is a blocked service step of the call");
+        check("system".equals(event("F12").optString("step")), "F12 is a system step of the call");
         // A two-character family wins over its letter; the letter still covers the 0 family.
         java.util.Map<String,String> families = Diagnostics.table("S","test.letter", "S1","test.family");
         check("test.family".equals(event(new Diagnostics(families), "S12").optString("action")), "S12 uses the S1 family");
