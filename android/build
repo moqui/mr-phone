@@ -8,13 +8,20 @@ if ! git apply --reverse --check "$directory/../source/native.patch" 2>/dev/null
 fi
 
 # Parse optional framework flags: --rcs enables the Apache-2.0 rust-rcs-client native stack.
+# --rcs-privapp also applies single-reg.patch (privileged/role perms + uncompressed dex/so for /system_ext/priv-app).
 rcs="${MOQUI_ANDROID_RCS:-0}"
+rcs_privapp="${MOQUI_ANDROID_RCS_PRIVAPP:-0}"
 args=()
 target_arch="aarch64"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --rcs)
             rcs=1
+            shift
+            ;;
+        --rcs-privapp)
+            rcs=1
+            rcs_privapp=1
             shift
             ;;
         --target)
@@ -43,11 +50,17 @@ fi
 
 if [[ "$rcs" == "1" ]]; then
     export MOQUI_ANDROID_RCS=1
+    if [[ "$rcs_privapp" == "1" ]]; then
+        export MOQUI_ANDROID_RCS_PRIVAPP=1
+        if ! git apply --reverse --check "$directory/../source/single-reg.patch" 2>/dev/null; then
+            git apply "$directory/../source/single-reg.patch"
+        fi
+    fi
     export MR_PHONE_RCS_KOTLIN="$directory/rcs"
     export MOQUI_ANDROID_RCS_JNILIBS="${MOQUI_ANDROID_RCS_JNILIBS:-$PWD/target/android-rcs/jniLibs}"
     "$directory/rcs-rust/build-jni" "$MOQUI_ANDROID_RCS_JNILIBS" "$target_arch"
 else
-    unset MOQUI_ANDROID_RCS MR_PHONE_RCS_KOTLIN MOQUI_ANDROID_RCS_JNILIBS
+    unset MOQUI_ANDROID_RCS MOQUI_ANDROID_RCS_PRIVAPP MR_PHONE_RCS_KOTLIN MOQUI_ANDROID_RCS_JNILIBS
 fi
 
 export MOQUI_ANDROID_APP_ID=org.moqui.phone MOQUI_ANDROID_APP_LABEL="MR Phone"

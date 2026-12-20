@@ -1,0 +1,52 @@
+diff --git a/crates/moqui-mobile/gen/android/app/build.gradle.kts b/crates/moqui-mobile/gen/android/app/build.gradle.kts
+index f8da8a1..cd36f40 100644
+--- a/crates/moqui-mobile/gen/android/app/build.gradle.kts
++++ b/crates/moqui-mobile/gen/android/app/build.gradle.kts
+@@ -122,6 +122,13 @@ android {
+         sourceSets.getByName("main").java.srcDir(requireNotNull(buildEnv("MR_PHONE_RCS_KOTLIN")))
+         sourceSets.getByName("main").jniLibs.srcDir(requireNotNull(buildEnv("MOQUI_ANDROID_RCS_JNILIBS")))
+     }
++    if (buildEnv("MOQUI_ANDROID_RCS_PRIVAPP") == "1") {
++        // Required for presigned installation in /system_ext/priv-app/ without breaking APK updates.
++        packaging {
++            jniLibs.useLegacyPackaging = false
++            dex.useLegacyPackaging = false
++        }
++    }
+     compileSdk = 37
+     namespace = "org.moqui.mobile"
+     defaultConfig {
+diff --git a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml b/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
+index 2f94ab5..8385a5e 100644
+--- a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
++++ b/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
+@@ -2,6 +2,13 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+     xmlns:tools="http://schemas.android.com/tools">
+     <uses-permission android:name="android.permission.INTERNET" />
++    <!-- Privileged permissions allowlisted in /system_ext/etc/permissions/privapp_whitelist_mrphone.xml -->
++    <uses-permission android:name="android.permission.MODIFY_PHONE_STATE" tools:ignore="ProtectedPermissions" />
++    <uses-permission android:name="android.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS" tools:ignore="ProtectedPermissions" />
++    <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" tools:ignore="ProtectedPermissions" />
++    <!-- Role permissions granted automatically by SmsRoleBehavior when installed as a system SMS app -->
++    <uses-permission android:name="android.permission.PERFORM_IMS_SINGLE_REGISTRATION" tools:ignore="ProtectedPermissions" />
++    <uses-permission android:name="android.permission.ACCESS_RCS_USER_CAPABILITY_EXCHANGE" tools:ignore="ProtectedPermissions" />
+     <!-- The incoming call (MT2, CallManager.kt): the ring's notification (asked at run time on Android 13+, once an
+         account is signed in), its full-screen screen over the lock screen (Android 14+ lets the user turn it off: a
+         heads-up notification then), the self-managed Telecom call and its phoneCall foreground service. -->
+@@ -148,6 +155,15 @@
+                 <action android:name="android.service.notification.NotificationListenerService" />
+             </intent-filter>
+         </service>
++        <receiver android:name=".SingleRegBootReceiver"
++            android:directBootAware="true"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
++                <action android:name="android.intent.action.BOOT_COMPLETED" />
++                <action android:name="android.telephony.action.CARRIER_CONFIG_CHANGED" />
++            </intent-filter>
++        </receiver>
+         <activity android:name=".PhoneHomeActivity" android:exported="true"
+             android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
+             <intent-filter>

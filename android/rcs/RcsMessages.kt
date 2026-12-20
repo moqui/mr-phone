@@ -441,6 +441,10 @@ class RcsMessages(private val host: PhoneHomeActivity) : RcsInbox {
         menu.menu.add("Reconnect").setOnMenuItemClickListener { reconnect(); true }
         menu.menu.add("Refresh").setOnMenuItemClickListener { refreshState(); true }
         menu.menu.add("Reset carrier RCS").setOnMenuItemClickListener { resetDialog(); true }
+        menu.menu.add("IMS Single-Reg Probe").setOnMenuItemClickListener {
+            SipDelegateProbe.showDialog(host) { store.load()?.optString("rcs_config") }
+            true
+        }
         IssueReport.add(host, menu)
         menu.show()
     }
