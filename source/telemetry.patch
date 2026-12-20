@@ -1,0 +1,152 @@
+diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt
+index f357feb..fa125f5 100644
+--- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt
++++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt
+@@ -74,28 +74,41 @@ object SimCalls {
+      * `goOn`). Answers `{state: placed | goOn | refused | dialer, emergency, reason}` as JSON: `dialer` when an
+      * emergency number was not placed and the phone's own dialer opened with it instead, for the person to call.
+      */
++    @JvmField
++    @Volatile
++    var onTelemetry: ((String, String?) -> Unit)? = null
++
+     @JvmStatic
+     fun place(context: Context, number: String, subId: Long): String {
+         val emergency = isEmergency(context, number)
+         if (!emergency && subId < 0) return answer("goOn", false, null)
++        onTelemetry?.invoke("place.start", null)
+         val app = context.applicationContext
+-        val telecom = app.getSystemService(TelecomManager::class.java)
+-            ?: return if (emergency) toEmergencyDialer(app, number, "noTelecom") else answer("refused", false, "noTelecom")
++        val telecom = app.getSystemService(TelecomManager::class.java) ?: run {
++            onTelemetry?.invoke("place.failed", "no_sim")
++            return if (emergency) toEmergencyDialer(app, number, "noTelecom") else answer("refused", false, "noTelecom")
++        }
+         val extras = Bundle()
+         if (!emergency) {
+-            val handle = handleOf(app, subId) ?: return answer("refused", false, "noSim")
++            val handle = handleOf(app, subId) ?: run {
++                onTelemetry?.invoke("place.failed", "no_sim")
++                return answer("refused", false, "noSim")
++            }
+             extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
+         }
+         return try {
+             telecom.placeCall(Uri.fromParts(PhoneAccount.SCHEME_TEL, number.trim(), null), extras)
+             Log.i(TAG, if (emergency) "An emergency call went to the carrier" else "A call went on a SIM")
+             if (emergency) noteEmergency(app)
++            onTelemetry?.invoke("place.placed", null)
+             answer("placed", emergency, null)
+         } catch (err: SecurityException) {
+             Log.w(TAG, "Telecom refused the call: ${err.message}")
++            onTelemetry?.invoke("place.failed", "telecom_refused")
+             if (emergency) toEmergencyDialer(app, number, "permission") else answer("refused", false, "permission")
+         } catch (err: Exception) {
+             Log.w(TAG, "The call was not placed: ${err.message}")
++            onTelemetry?.invoke("place.failed", "not_placed")
+             if (emergency) toEmergencyDialer(app, number, "failed") else answer("refused", false, "failed")
+         }
+     }
+diff --git a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
+index e48db8c..3578338 100644
+--- a/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
++++ b/crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt
+@@ -96,6 +96,11 @@ object SimCallStore {
+     private val callMutes = HashMap<Call, Int>()
+     private val callHolds = HashMap<Call, Int>()
+     private val callWasHeld = HashSet<Call>()
++    private val incomingCalls = HashSet<Call>()
++    private val connectedCalls = HashSet<Call>()
++
++    @Volatile
++    var onTelemetry: ((String, String?) -> Unit)? = null
+     private var proximity: PowerManager.WakeLock? = null
+     private var earExpires = 0L
+     private var keypadOpen = false
+@@ -241,7 +246,24 @@ object SimCallStore {
+         // an emergency call made (here, or by the phone's own dialer): the window of its callback begins
+         if (!SimCallRules.ringing(state(call)) && emergency(app, call)) SimCalls.noteEmergency(app)
+         val callback = object : Call.Callback() {
+-            override fun onStateChanged(call: Call, state: Int) { record(app, call); changed(app) }
++            override fun onStateChanged(call: Call, state: Int) {
++                if (state == Call.STATE_ACTIVE && connectedCalls.add(call)) {
++                    onTelemetry?.invoke(if (call in incomingCalls) "call.incoming.active" else "call.outgoing.active", null)
++                } else if (state == Call.STATE_DISCONNECTED && call !in connectedCalls) {
++                    if (call in incomingCalls) {
++                        val code = call.details?.disconnectCause?.code
++                        val reason = when (code) {
++                            11 -> "answered_elsewhere" // DisconnectCause.ANSWERED_ELSEWHERE
++                            android.telecom.DisconnectCause.REJECTED, android.telecom.DisconnectCause.LOCAL -> "declined"
++                            else -> "missed"
++                        }
++                        onTelemetry?.invoke("call.incoming.ended", reason)
++                    } else {
++                        onTelemetry?.invoke("call.outgoing.dropped", "carrier_drop")
++                    }
++                }
++                record(app, call); changed(app)
++            }
+             override fun onDetailsChanged(call: Call, details: Call.Details) { record(app, call); changed(app) }
+             override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: List<Call>) = changed(app)
+             // Merge: the calls merged become the conference's parts, and a part left alone a call again
+@@ -253,6 +275,12 @@ object SimCallStore {
+         // the ladder's step 3 (SimHandoff): the handoff call's keys, and the server's call answered after its proof;
+         // an emergency call and an emergency callback are never touched
+         val ringing = SimCallRules.ringing(state(call))
++        if (ringing) {
++            incomingCalls.add(call)
++            onTelemetry?.invoke("ring.added", null)
++        } else {
++            onTelemetry?.invoke("call.outgoing.added", null)
++        }
+         // Give Telecom a visible answer action before loading optional libraries or querying contacts.
+         if (ringing) alert(app, call, true)
+         try {
+@@ -298,6 +326,8 @@ object SimCallStore {
+                     if (callWasHeld.add(call)) callHolds[call] = (callHolds[call] ?: 0) + 1
+                 } else {
+                     callWasHeld.remove(call)
++        incomingCalls.remove(call)
++        connectedCalls.remove(call)
+                 }
+             }
+             val routesList = callRoutes.getOrPut(call) { ArrayList() }
+@@ -464,6 +494,7 @@ object SimCallStore {
+     fun answer(expected: String) {
+         val call = current() ?: return
+         if (!SimCallRules.acceptsRing(expected, tokens[call], state(call))) return
++        onTelemetry?.invoke("call.answer.tapped", null)
+         call.answer(VideoProfile.STATE_AUDIO_ONLY)
+     }
+ 
+diff --git a/crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSentReceiver.kt b/crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSentReceiver.kt
+index 6c09907..cb80d39 100644
+--- a/crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSentReceiver.kt
++++ b/crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSentReceiver.kt
+@@ -22,6 +22,10 @@ import kotlin.concurrent.thread
+  * main thread.
+  */
+ class SimSentReceiver : BroadcastReceiver() {
++    companion object {
++        @Volatile
++        var onTelemetry: ((String, String?) -> Unit)? = null
++    }
+     override fun onReceive(context: Context, intent: Intent) {
+         val code = resultCode
+         val app = context.applicationContext
+@@ -51,6 +55,7 @@ class SimSentReceiver : BroadcastReceiver() {
+                 val answer = JSONObject(SimSmsNative.sent(tag, count, code) ?: "{}")
+                 if (!answer.optBoolean("done") || rowId < 0) return
+                 val ok = answer.optBoolean("ok")
++                onTelemetry?.invoke(if (ok) "message.sent.ok" else "message.sent.failed", if (ok) null else "not_sent")
+                 SimProvider.setSmsSent(context, rowId, ok, code)
+                 if (ok) SimProvider.rowJson(context, "sms", rowId)?.let { SimSmsNative.outgoing(it.toString()) }
+             }
+@@ -72,6 +77,7 @@ class SimSentReceiver : BroadcastReceiver() {
+                 intent.getStringExtra("file")?.let { File(it).delete() }
+                 if (!answer.optBoolean("done") || rowId < 0) return
+                 val ok = answer.optBoolean("ok")
++                onTelemetry?.invoke(if (ok) "message.sent.ok" else "message.sent.failed", if (ok) null else "not_sent")
+                 val messageId = if (answer.isNull("messageId")) null else answer.optString("messageId")
+                 SimProvider.setMmsSent(context, rowId, ok, messageId)
+                 if (ok) SimProvider.rowJson(context, "mms", rowId)?.let { SimSmsNative.outgoing(it.toString()) }

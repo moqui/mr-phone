@@ -76,7 +76,7 @@ else
     git -C "$work/mr-moqui" checkout -q FETCH_HEAD -- "${paths[@]}"
     for p in "${paths[@]}"; do mkdir -p "$src/$(dirname "$p")"; cp -r "$work/mr-moqui/$p" "$src/$p"; done
 fi
-for patch in source/mr-moqui.patch source/native.patch android-release/framework.patch; do
+for patch in source/mr-moqui.patch source/native.patch android-release/framework.patch source/telemetry.patch; do
     (cd "$src" && git apply --include='crates/tauri-plugin-sim-dialer/*' --include='crates/tauri-plugin-sim-sms/*' \
         --include='crates/moqui-mobile/gen/android/app/src/*' "$root/$patch")
 done
@@ -90,8 +90,8 @@ sms=crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms
 released=("$dialer"/SimCallRules.kt "$dialer"/SimCalls.kt "$dialer"/SimInCallService.kt "$dialer"/SimAudio.kt
     "$dialer"/SimCallActivity.kt "$dialer"/SimCallActionReceiver.kt "$dialer"/ObscuredTouches.kt "$dialer"/SimScreeningService.kt
     "$dialer"/SimRole.kt "$sms"/SimNotifyRules.kt "$sms"/SimNotifications.kt "$sms"/SmsDeliverReceiver.kt "$sms"/SimSentReceiver.kt
-    crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/ObscuredTouches.kt android/native/MessageActions.kt
-    android/native/ReactionText.kt android/native/RcsFeature.kt)
+    crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/ObscuredTouches.kt android/native/AttemptEmitter.kt
+    android/native/MessageActions.kt android/native/ReactionText.kt android/native/RcsFeature.kt)
 classpath="$stdlib:$coroutines:$json:$android_jar"
 
 # The fakes and the released strings, once: no planted break changes them.

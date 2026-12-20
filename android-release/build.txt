@@ -1,2 +1,2 @@
-Use framework revision 79cee8f4e414a0d9d31162d1907aeb7a8da0bf7f. Apply source/mr-moqui.patch and source/native.patch in order. Apply android-release/framework.patch in the framework root before building the Android app.
+Use framework revision 79cee8f4e414a0d9d31162d1907aeb7a8da0bf7f. Apply source/mr-moqui.patch, source/native.patch, android-release/framework.patch, and source/telemetry.patch in order in the framework root before building the Android app.
 Use the RCS build for arm64.

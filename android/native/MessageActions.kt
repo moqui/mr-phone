@@ -91,7 +91,7 @@ internal fun PhoneHomeActivity.messageActions(bubble: Bubble, input: EditText?, 
     }, size())
     if (failed) {
         sheet.addView(caption("Message not sent"), size())
-        if (input != null) sheet.addView(button("Edit and retry") { draft(bubble.text) }, size())
+        if (input != null) sheet.addView(button("Edit and retry") { AttemptEmitter.onMessageRetry(); draft(bubble.text) }, size())
     }
     if (!pending && !failed && input != null && input.isShown && input.isEnabled) {
         val previous = bubble.reactions["You"]
