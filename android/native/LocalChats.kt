@@ -540,6 +540,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         viewport.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         panel.addView(viewport, size(0, 1f))
         fun openThread(raw: String, row: Row? = null) {
+            AttemptEmitter.onConversationOpened()
             selectedRow = row ?: threads.firstOrNull { it.verified && key(it.number) == key(raw) }
             peer = raw
             useSim = false
@@ -601,7 +602,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                             chat.updated) { preview(chat.key, chat.title) })
                     }
                 }
-                if (problem.isNotEmpty()) list.addView(notice("Could not read $problem.", "Retry") { load() }, size())
+                if (problem.isNotEmpty()) list.addView(notice("Could not read $problem.", "Retry") { AttemptEmitter.onMessageRetry(); load() }, size())
             }
             if (!picking) for (row in rows) {
                 val title = title(row)
@@ -630,6 +631,9 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
             if (!allowed(Manifest.permission.READ_SMS)) {
                 list.addView(notice("Allow SMS access to see texts on this phone.", "Settings") { settings() }, size())
             }
+            if (!picking && (q.isNotEmpty() || category != "All")) {
+                AttemptEmitter.onConversationSearchResults(chats.size)
+            }
             if (list.childCount == 0) {
                 list.addView(caption(when {
                     picking -> "Enter a phone number"
@@ -647,6 +651,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
         }
         search.doAfterTextChanged {
             query = it.toString()
+            if (!picking && query.isNotBlank()) AttemptEmitter.onConversationSearchStart()
             limit = 100
             loading = allowed(Manifest.permission.READ_SMS)
             main.removeCallbacks(searchUpdate)
@@ -958,6 +963,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 return@setOnClickListener
             }
             if (!allowed(Manifest.permission.SEND_SMS)) {
+                AttemptEmitter.onMessageSendImmediateFailure("permission_denied")
                 requestPermissions(arrayOf(Manifest.permission.SEND_SMS), 73)
                 toast("After granting permission, tap Send again.")
                 return@setOnClickListener
@@ -982,12 +988,14 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
             approved = false
             val sub = SubscriptionManager.getDefaultSmsSubscriptionId()
             if (!SubscriptionManager.isValidSubscriptionId(sub)) {
+                AttemptEmitter.onMessageSendImmediateFailure("no_sim")
                 dialog(android.app.AlertDialog.Builder(host).setTitle("Choose a SIM for texts")
                     .setMessage("Select a SIM in Android settings, then come back to send your message.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Settings") { _, _ -> open(android.content.Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) })
                 return@setOnClickListener
             }
+            AttemptEmitter.onMessageSendStart()
             send.ready(false)
             input.isEnabled = false
             status.visibility = View.VISIBLE
@@ -996,6 +1004,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                 if (host.isDestroyed) return
                 input.isEnabled = true
                 if (failure == null) {
+                    AttemptEmitter.onMessageSendSubmitted()
                     if (drafts[draftKey] == text) {
                         drafts.remove(draftKey)
                         input.text.clear()
@@ -1007,6 +1016,7 @@ class LocalChats(private val host: PhoneHomeActivity, private val options: (View
                     }
                     if (visible) load()
                 } else {
+                    AttemptEmitter.onMessageSendImmediateFailure("not_sent")
                     val reason = when (failure) {
                         is MmsText.TooLarge -> "MMS too large. Carrier limit: ${failure.limit / 1024} KB."
                         is MmsText.UnknownResult -> "MMS status unknown. Check before sending again."

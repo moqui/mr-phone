@@ -95,7 +95,7 @@ class PhoneHomeActivity : ComponentActivity() {
         setTextColor(accent)
         background = RippleDrawable(ColorStateList.valueOf((accent and 0x00ffffff) or 0x26000000), pill(soft), null)
         setPadding(dp(16),dp(6),dp(16),dp(6))
-        setOnClickListener { IssueReport.trace("A10"); action() }
+        setOnClickListener { AttemptEmitter.widgetClick(AttemptEmitter.widgetIdForLabel(value), "phone.home"); action() }
     }
     fun field(hintText: String) = EditText(this).apply {
         hint = hintText
@@ -129,6 +129,7 @@ class PhoneHomeActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(saved)
         IssueReport.initialize(this)
+        AttemptEmitter.attachPlugins()
         tab = if (intent.action == "org.moqui.phone.SHOW_CHATS") "Chats" else saved?.getString("tab")?.takeIf { it in PAGES } ?: HOME
         digits = saved?.getString("digits").orEmpty()
         messages = PhoneInbox(this)
@@ -464,6 +465,7 @@ class PhoneHomeActivity : ComponentActivity() {
                         else -> "No calls yet. Calls you make and receive appear here."
                     }
                     status.text = if (contacts && items.isNotEmpty()) (if (items.size == 1) "1 contact" else "${items.size} contacts") else ""
+                    if (term.isNotBlank()) AttemptEmitter.search(if (contacts) "contacts" else "calls", items.size, false)
                     adapter.notifyDataSetChanged()
                 }
                 fun chips() {
@@ -556,7 +558,10 @@ class PhoneHomeActivity : ComponentActivity() {
             if (result.optString("state") != "placed") toast("Call could not start. Check your SIM and phone permissions.")
         }
         when (lines.length()) {
-            0 -> toast("No SIM available. Check your SIM and phone permissions.")
+            0 -> {
+                AttemptEmitter.onCallPlaceFailed("no_sim")
+                toast("No SIM available. Check your SIM and phone permissions.")
+            }
             1 -> place(0)
             else -> {
                 val names = Array(lines.length()) { i -> lines.getJSONObject(i).let { o ->
