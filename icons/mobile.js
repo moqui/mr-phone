@@ -135,6 +135,18 @@
         li.append(buttons)
     }
 
+    // Route 401/403 auth expiry through the shared shell sign-in bridge before fallback.
+    let signInRequested = false
+    function requestSignIn() {
+        const fn = window.moquiDesktop?.requireSignIn
+        if (typeof fn !== "function") return false
+        if (signInRequested) return true
+        signInRequested = true
+        const returnPath = (location.pathname || "/") + (location.hash || "")
+        Promise.resolve(fn({ reason: "session_expired", returnPath })).catch(() => { signInRequested = false })
+        return true
+    }
+
     // Merge SIM and account history on the phone. Only the date cursor goes back to the server.
     async function recentCalls(before, signal, saved, denied) {
         const sim = window.moquiDesktop?.sim
@@ -143,8 +155,12 @@
             const response = await fetch("/phone/rows?view=calls&beforeDate=" + (before || ""), {
                 signal, cache: "no-store", headers: saved ? {"X-Moqui-Saved": "1"} : {}
             })
-            if (response.status === 401 || response.status === 403) denied?.()
+            if (response.status === 401 || response.status === 403) {
+                requestSignIn()
+                denied?.()
+            }
             if (!response.ok) throw Error()
+            signInRequested = false
             fromStore = saved || !!response.headers?.get("X-Moqui-Offline")
             serverCalls = (await response.json()).calls
             if (!Array.isArray(serverCalls)) throw Error()
@@ -360,11 +376,13 @@
             if (!current()) return
             if (!response.ok) {
                 if (response.status === 401 || response.status === 403) {
+                    requestSignIn()
                     preview = false
                     list.replaceChildren()
                 }
                 throw Error()
             }
+            signInRequested = false
             const result = await response.json()
             if (!current()) return
             finished = true
