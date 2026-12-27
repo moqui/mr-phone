@@ -46,6 +46,13 @@ These are acceptance steps. They do not certify device or carrier behavior.
 - Sent-message edits, remote deletion, group RCS membership and full cross-app RCS history sync are unavailable.
 - Search covers message text and attachment metadata. It does not index words inside photos or documents.
 
+## Call failures
+
+When a SIM call does not start, the app shows why: no permission, SIM not available, no calling service, or another failure.
+The keypad keeps the number. The session recorder gets a fixed code under `phone.call.place` (`S11` placed, `S13`, `F13`, `F12` or `S12`), never the number.
+Run `javac -d out android/native/CallOutcome.java android/checks/CallOutcomeChecks.java` with JDK 21.
+Then run `java -cp out CallOutcomeChecks android/native/PhoneHomeActivity.kt`.
+
 ## Long SIM calls
 
 Run `java -cp "$dialerClasses:$kotlinStdlib" android/checks/LongCallChecks.java` with JDK 21.
