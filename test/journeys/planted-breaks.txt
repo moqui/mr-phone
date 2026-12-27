@@ -1,0 +1,99 @@
+# Planted breaks: each line changes the released source in a copy and names the steps that must then fail.
+# test/run-journeys.sh --planted runs every line. A line fails when its change does not apply, or when a named step
+# still passes. Paths are those of the assembled sources: crates/... is the pinned framework with the release patches,
+# android/native/... is this repository. Format: <step ids, comma-separated> | <file> | <perl substitution>
+# A line marked "the fix" makes an expected failure pass: the step must then fail, so a fixed bug is noticed.
+cp2dl | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt | s/extras\.putParcelable\(TelecomManager\.EXTRA_PHONE_ACCOUNT_HANDLE, handle\)/extras.putParcelable("none", handle)/
+cp2dl | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt | s/else -> getString\(R\.string\.simdialer_calling\)/else -> ""/
+cp2dl,cp4rf | android/native/PhoneHomeActivity.kt | s/1 -> place\(0\)/1 -> {}/
+cp3em | android/native/PhoneHomeActivity.kt | s/toast\("Enter a number\."\)/toast("Enter a phone number.")/
+cp3em | android/native/PhoneHomeActivity.kt | s/val number = PhoneNumberUtils\.stripSeparators\(raw\)/val number = raw.filter { !it.isWhitespace() \&\& it != '-' \&\& it != '(' \&\& it != ')' }/
+cp3nd | android/native/PhoneHomeActivity.kt | s/\.setPackage\(target\)\)/)/
+cp3nd | android/native/PhoneHomeActivity.kt | s/if \(target == null \|\| target == packageName\)/if (target == packageName)/
+cp3pm | android/native/PhoneHomeActivity.kt | s/SimRole\.missing\(this\)\.contains\(Manifest\.permission\.CALL_PHONE\) \|\| //
+cp3ns | android/native/PhoneHomeActivity.kt | s/0 -> toast\("No SIM available\. Check your SIM and phone permissions\."\)/0 -> {}/
+cp3tw | android/native/PhoneHomeActivity.kt | s/o\.optString\("carrier"\)\.takeIf/o.optString("handle").takeIf/
+cp3tw | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt | s/if \(state == STATE_SELECT_PHONE_ACCOUNT\) return Controls\(end = true, pickSim = true\)/if (state == STATE_SELECT_PHONE_ACCOUNT) return Controls(end = true)/
+cp4rf | android/native/PhoneHomeActivity.kt | s/if \(result\.optString\("state"\) != "placed"\) toast\("Call could not start\. Check your SIM and phone permissions\."\)/if (result.optString("state") != "placed") android.util.Log.w("moqui-phone", "Call could not start")/
+cp4rf | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt | s/val handle = handleOf\(app, subId\) \?: return answer\("refused", false, "noSim"\)/val handle = handleOf(app, subId)/
+# the fix of cp4nx (as fix/show-call-failures shows it): the step must notice
+cp4nx | android/native/PhoneHomeActivity.kt | s/if \(result\.optString\("state"\) != "placed"\) toast\("Call could not start\. Check your SIM and phone permissions\."\)/if (result.optString("state") != "placed") { val r = result.optString("reason"); IssueReport.trace(when (r) { "permission" -> "S13"; "noSim" -> "F13"; else -> "S12" }); toast("Call failed. " + when (r) { "permission" -> "Android did not allow this call. Open Settings, Apps, MR Phone, Permissions and allow Phone."; "noSim" -> "This SIM cannot make calls now. Check the SIM in Settings and try again."; else -> "The call did not start. Try again." }) }/
+cp4dp | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt | s/setContentView\(column\(\)\.apply \{ addView\(text\(getString\(R\.string\.simdialer_call_ended\), 20f, Color\.WHITE\)\) \}\)/setContentView(column())/
+cp5ac | android/native/PhoneHomeActivity.kt | s/2 -> \{ digits = PhoneNumberUtils\.stripSeparators\(item\.number\); show\("Keypad"\) \}/2 -> { digits = item.number; show("Keypad") }/
+cp5ac | android/native/PhoneHomeActivity.kt | s/0 -> call\(item\.number\)/0 -> textNumber(item.number)/
+cn1rg | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/setSound\(null, null\)/setSound(android.net.Uri.EMPTY, null)/
+cn1rg | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/ring\.setFullScreenIntent\(activity\(context, call, 5, false\), true\)//
+cn1rg,cn4dc | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/action\(context, call, 3, SimCallActionReceiver\.DECLINE\)/action(context, call, 3, SimCallActionReceiver.END)/
+cn2lk | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt | s/setShowWhenLocked\(true\)/setShowWhenLocked(false)/
+cn2lk | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/\.setContentTitle\(context\.getString\(if \(ringing\) R\.string\.simdialer_incoming else R\.string\.simdialer_on_a_call\)\)/.setContentTitle(who)/
+cn2lk | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt | s/isDeviceLocked == false/isDeviceLocked != null/
+cn2lk,cn4an | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt | s/if \(token != null\) SimCallStore\.answer\(token\)//
+cn3sc | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/if \(context\.checkSelfPermission\(Manifest\.permission\.READ_CONTACTS\) != PackageManager\.PERMISSION_GRANTED\) return null/return null/
+cn3sc | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt | s/reply = !emergencyCallback && has\(capabilities, CAPABILITY_RESPOND_VIA_TEXT\)/reply = false/
+cn4an | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/call\.answer\(VideoProfile\.STATE_AUDIO_ONLY\)/call.answer(VideoProfile.STATE_BIDIRECTIONAL)/
+cn4ol | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt | s/expected != null && expected == current && ringing\(state\)/ringing(state)/
+cn4ol | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt | s/if \(SimCallStore\.token\(call\) != token\) return//
+cn4dc | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/call\.reject\(text != null, text\)/call.disconnect()/
+cn5en | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/if \(call == null \|\| SimCallRules\.ended\(SimCallStore\.state\(call\)\)\) \{/if (call == null) {/
+cn5en | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt | s/main\.postDelayed\(\{ if \(SimCallStore\.current\(\) == null\) finish\(\) \}, 1200\)//
+cn6ps | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/if \(shown\) "S01" else "S03"/"S01"/
+cn6ps | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/fallbackCall = call\n            SimCallActivity\.open\(context, false\)/fallbackCall = call/
+ce1ky | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt | s/ObscuredTouches\.forCall\(window\.decorView, emergency\)/ObscuredTouches.forCall(window.decorView, false)/
+ce2pl | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt | s/if \(!emergency\) \{\n            val handle/if (true) {\n            val handle/
+ce2pl | android/native/PhoneHomeActivity.kt | s/if \(SimCalls\.isEmergency\(this, number\)\) \{\n            if \(JSONObject/if (false) {\n            if (JSONObject/
+ce2pl | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt | s/if \(emergency\) noteEmergency\(app\)\n//
+ce3dl | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt | s/if \(emergency\) toEmergencyDialer\(app, number, "permission"\)/if (false) toEmergencyDialer(app, number, "permission")/
+ce3nf | android/native/PhoneHomeActivity.kt | s/toast\("Call failed\. Use the system emergency dialer\."\)/Unit/
+ce4sc | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt | s/ringing\(state\) \|\| \(emergency && !ended\(state\)\)/ringing(state)/
+ce4sc | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt | s/getString\(R\.string\.simdialer_emergency_call\) \+ \(if/"" + (if/
+ce5cb | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt | s/SimCallRules\.inEmergencyWindow\(lastEmergencyMs\(context\), System\.currentTimeMillis\(\)\)/false/
+ce5cb | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/if \(SimCallStore\.emergencyCallback\(call\)\) \{/if (false) {/
+ce6lg | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/if \(emergency\(context, call\)\) return\n//
+cc1tm | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt | s/String\.format\(Locale\.ROOT, "%d:%02d", m, s\)/String.format(Locale.ROOT, "%02d:%02d", m, s)/
+cc1tm | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/\.setUsesChronometer\(connect > 0\)/.setUsesChronometer(false)/
+cc1tm | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/if \(SimAudio\.muted\) " · Muted" else ""/""/
+cc2er | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt | s/\(route == null \|\| route == "earpiece"\)/true/
+cc2er | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallRules.kt | s/!keypad && \(state == STATE_ACTIVE/(state == STATE_ACTIVE/
+cc3mt | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimAudio.kt | s/service\.setMuted\(on\)/service.setMuted(true)/
+cc3mt | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt | s/val label = if \(SimAudio\.muted\) "Muted" else/val label = if (false) "Muted" else/
+cc4rt | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActivity.kt | s/if \(active\) "✓ \$base" else base/base/
+cc4rt | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimAudio.kt | s/found\.add\(Choice\(kind, if \(kind == BLUETOOTH\) name else null, id\)\)/found.add(Choice(kind, null, id))/
+cc9en | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/app\?\.let \{ record\(it, call\) \}\n        call\.disconnect\(\)/app?.let { record(it, call) }/
+cc9en | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCallActionReceiver.kt | s/END -> SimCallStore\.end\(token, "Notification"\)/END -> {}/
+cc9en | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/requested\[call\]\?\.let \{ row\.put\("action", it\) \}//
+cr1ls | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt | s/"\$\{CallLog\.Calls\.DATE\} DESC"/"\$\{CallLog.Calls.DATE} ASC"/
+cr1ls | android/native/PhoneHomeActivity.kt | s/"elsewhere" -> "Answered on another device"/"elsewhere" -> "Elsewhere"/
+cr1ls | android/native/PhoneHomeActivity.kt | s/number\.ifBlank \{ "Unknown caller" \}/number/
+# the fix of cr5mn: a missed SIM call notified
+cr5mn | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimInCallService.kt | s/SimHandoff\.removed\(app, call\)/SimHandoff.removed(app, call); app.getSystemService(NotificationManager::class.java)?.notify(9, android.app.Notification().apply { title = "Missed call" })/
+cb4rf | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimScreeningService.kt | s/\.setSkipNotification\(true\)/.setSkipNotification(false)/
+cb4rf | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimScreeningService.kt | s/LOOK_BLOCK -> BLOCK/LOOK_BLOCK -> ALLOW/
+cb4rf | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt | s/CallLog\.Calls\.BLOCKED_TYPE -> "blocked"/CallLog.Calls.BLOCKED_TYPE -> "in"/
+cs3nt | android/native/PhoneHomeActivity.kt | s/Settings\.EXTRA_CHANNEL_ID, "sim-calls-ring"/Settings.EXTRA_CHANNEL_ID, "sim-calls"/
+cs3nt | android/native/PhoneHomeActivity.kt | s/ < android\.app\.NotificationManager\.IMPORTANCE_HIGH/ < android.app.NotificationManager.IMPORTANCE_DEFAULT/
+cs3nt | android/native/PhoneHomeActivity.kt | s/sdk >= 34 && !manager\.canUseFullScreenIntent\(\)/sdk >= 35 \&\& !manager.canUseFullScreenIntent()/
+cs1ty | android/native/LocalChats.kt | s/val draftKey = if \(useRcs\) "RCS\/\$raw" else "SIM\/\$raw"/val draftKey = "SIM"/
+cs3sd | android/native/LocalChats.kt | s/status\.text = "Sending \$route…"/status.text = ""/
+cs3sd | android/native/LocalChats.kt | s/drafts\.remove\(draftKey\)\n                        input\.text\.clear\(\)/drafts.remove(draftKey)/
+cs4fl | android/native/LocalChats.kt | s/else -> "Could not send \$route\. Draft kept\."/else -> "Could not send \$route."/
+cs4fl | android/native/LocalChats.kt | s/if \(!status\.isShown\) toast\(reason\)\n                    send\.ready\(true\)/if (!status.isShown) toast(reason)/
+cs4fl | android/native/LocalChats.kt | s/if \(failure == null\) \{\n                    if \(drafts\[draftKey\] == text\) \{/if (true) {\n                    if (drafts[draftKey] == text) {/
+cs4fl | android/native/LocalChats.kt | s/if \(!status\.isShown\) toast\(reason\)\n                    send\.ready\(true\)/if (!status.isShown) toast(reason)\n                    send.ready(true)\n                    worker.execute { SimSms.call(host, "sendText", JSONObject().put("tag", "again").put("subId", sub).put("number", address).put("text", text).toString()) }/
+cs5fd | android/native/PhoneStyle.kt | s/else if \(failed\) "Failed · Check options"/else if (failed) "Failed"/
+cs5fd | android/native/MessageActions.kt | s/sheet\.addView\(button\("Edit and retry"\) \{ draft\(bubble\.text\) \}, size\(\)\)/sheet.addView(button("Edit and retry") { dialog.dismiss() }, size())/
+cs5fd | android/native/LocalChats.kt | s/when \(it\.type\) \{ 5 -> "Failed"; /when (it.type) { 5 -> ""; /
+ca1hd | android/native/MessageActions.kt | s/sheet\.addView\(caption\("Review before sending as \$transport"\), size\(\)\)//
+ca1hd | android/native/PhoneStyle.kt | s/setOnLongClickListener \{ messageActions\(m, input, transport, items\); true \}/setOnLongClickListener { true }/
+ca3rp | android/native/MessageActions.kt | s/compact\.offsetByCodePoints\(0, 96\)/compact.offsetByCodePoints(0, 90)/
+ca3rp | android/native/MessageActions.kt | s/draft\("“\$\{excerpt\(bubble\.text\)\}”\\n"\)/draft(bubble.text)/
+cv1tx | crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SmsDeliverReceiver.kt | s/messages\.joinToString\(""\)/messages.take(1).joinToString("")/
+cv1tx | crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SmsDeliverReceiver.kt | s/if \(notify\) SimNotifications\.show\(app, row\)//
+cv2nt | crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimNotifications.kt | s/NotificationCompat\.Action\.Builder\(0, context\.getString\(R\.string\.sim_sms_mark_read\), read\)/NotificationCompat.Action.Builder(0, context.getString(R.string.sim_sms_reply), read)/
+cv2nt | crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimNotifications.kt | s/context\.getString\(R\.string\.sim_sms_picture\) else ""/"" else ""/
+cv2nt | crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimNotifications.kt | s/cursor\.getString\(0\)\?\.let \{ builder\.setName\(it\) \}//
+cv2nt | crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimNotifications.kt | s/NotificationManagerCompat\.from\(context\)\.notify\(TAG, threadId\.toInt\(\), notification\)/NotificationManagerCompat.from(context).notify(TAG, threadId.toInt(), notification); org.moqui.mobile.IssueReport.trace("seen")/
+cv3rp | crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSentReceiver.kt | s/\.put\("subId", if \(subId >= 0\) subId else JSONObject\.NULL\)/.put("subId", JSONObject.NULL)/
+cv3rp | crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimSentReceiver.kt | s/SimProvider\.markRead\(context, threadId\)\n                SimNotifications\.replied/SimNotifications.replied/
+cv3rp | crates/tauri-plugin-sim-sms/android/src/main/java/org/moqui/simsms/SimNotifications.kt | s/ACTION_REPLY, "\$threadId\/\$subId"\)/ACTION_REPLY, "\$threadId")/
+place-answers | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt | s/answer\("refused", false, "failed"\)/answer("refused", false, "error")/
+place-answers | crates/tauri-plugin-sim-dialer/android/src/main/java/org/moqui/simdialer/SimCalls.kt | s/if \(emergency\) toEmergencyDialer\(app, number, "noTelecom"\)/if (emergency) answer("refused", true, "noTelecom")/

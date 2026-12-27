@@ -2,14 +2,62 @@
 set -euo pipefail
 directory=$(cd "$(dirname "$0")" && pwd)
 cd "$directory/../../../../.."
+export MR_PHONE_NATIVE="$directory/native"
+if ! git apply --reverse --check "$directory/../source/native.patch" 2>/dev/null; then
+    git apply "$directory/../source/native.patch"
+fi
+
+# Parse optional framework flags: --rcs enables the Apache-2.0 rust-rcs-client native stack.
+rcs="${MOQUI_ANDROID_RCS:-0}"
+args=()
+target_arch="aarch64"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --rcs)
+            rcs=1
+            shift
+            ;;
+        --target)
+            args+=("$1")
+            if [[ $# -gt 1 ]]; then
+                args+=("$2")
+                target_arch="$2"
+                shift
+            fi
+            shift
+            ;;
+        *)
+            args+=("$1")
+            shift
+            ;;
+    esac
+done
+set -- "${args[@]}"
+
 # Accept the original Phone invocation in existing build jobs.
 if [[ ${1:-} == phone ]]; then shift; fi
 if [[ ${1:-} == contacts ]]; then
     echo "Contacts is part of MR Phone. Run android/build without a target name." >&2
     exit 2
 fi
+
+if [[ "$rcs" == "1" ]]; then
+    export MOQUI_ANDROID_RCS=1
+    export MR_PHONE_RCS_KOTLIN="$directory/rcs"
+    export MOQUI_ANDROID_RCS_JNILIBS="${MOQUI_ANDROID_RCS_JNILIBS:-$PWD/target/android-rcs/jniLibs}"
+    "$directory/rcs-rust/build-jni" "$MOQUI_ANDROID_RCS_JNILIBS" "$target_arch"
+else
+    unset MOQUI_ANDROID_RCS MR_PHONE_RCS_KOTLIN MOQUI_ANDROID_RCS_JNILIBS
+fi
+
 export MOQUI_ANDROID_APP_ID=org.moqui.phone MOQUI_ANDROID_APP_LABEL="MR Phone"
 export MOQUI_ANDROID_PUSH_KINDS=call,chat,contacts,notice,sim
+export MOQUI_SAVED_QUERY_KEYS='view folder pageIndex beforeDate' MOQUI_SAVED_EMPTY_KEYS='searchText'
+export MOQUI_SAVED_PAGES='/phone /contacts /phone?tab=calls'
+export MOQUI_SAVED_ASSETS='/mr-phone/mobile.css /mr-phone/mobile.js /mr-phone/phone.svg'
+export MOQUI_SAVED_READS='/phone/rows /contacts/rows'
+MOQUI_OFFLINE_BUNDLE=$(MOQUI_BUNDLE_DIR="$PWD/target/offline-ui" python3 "$PWD/scripts/moq/offline-bundle.py" "$directory/../screen/Mobile/index.html.fancy" /mr-phone/ "MR Phone" "$directory/../icons")
+export MOQUI_OFFLINE_BUNDLE
 export MOQUI_CLIENT_CONF="$directory/phone.xml"
 if [[ -z "${MOQUI_ANDROID_RES:-}" ]]; then
     export MOQUI_ANDROID_RES="$PWD/target/android-launcher/phone"

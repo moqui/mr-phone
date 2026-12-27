@@ -1,0 +1,321 @@
+--- a/src/provisioning/characteristic.rs
++++ b/src/provisioning/characteristic.rs
+@@ -124,5 +124,5 @@
+     pub fn get_child_characteristic(&self, name: &str) -> Option<&Characteristic> {
+         for child in &self.child_characteristics {
+-            if child.characteristic_type == name {
++            if child.characteristic_type.eq_ignore_ascii_case(name) {
+                 return Some(&child);
+             }
+@@ -134,5 +134,5 @@
+     pub fn get_parameter(&self, name: &str) -> Option<&str> {
+         for child in &self.characteristic_parameters {
+-            if child.name == name {
++            if child.name.eq_ignore_ascii_case(name) {
+                 return Some(&child.value);
+             }
+--- a/src/provisioning/wap_provisioning_doc.rs
++++ b/src/provisioning/wap_provisioning_doc.rs
+@@ -30,4 +30,13 @@
+ pub const DEFAULT_APPLICATION_PORT: u16 = 37273;
+
++// Normalize only recognized spellings of the IMS application ID. Keep other access rules exact.
++pub(crate) fn application_id(id: &str) -> &str {
++    if id.eq_ignore_ascii_case("urn%3Aoma%3Amo%3Aext-3gpp-ims%3A1.0")
++        || id.eq_ignore_ascii_case("urn:oma:mo:ext-3gpp-ims:1.0") {
++        return "urn:oma:mo:ext-3gpp-ims:1.0";
++    }
++    id
++}
++
+ pub struct WapProvisioningDoc {
+     root: Vec<Characteristic>,
+@@ -41,5 +50,5 @@
+     fn get_child_characteristic(&self, name: &str) -> Option<&Characteristic> {
+         for child in &self.root {
+-            if child.characteristic_type == name {
++            if child.characteristic_type.eq_ignore_ascii_case(name) {
+                 return Some(child);
+             }
+@@ -136,7 +145,7 @@
+     pub fn get_application_characteristic(&self, app_id: &str) -> Option<&Characteristic> {
+         for child in &self.root {
+-            if child.characteristic_type == "APPLICATION" {
++            if child.characteristic_type.eq_ignore_ascii_case("APPLICATION") {
+                 if let Some(app_id_parm) = child.get_parameter("AppID") {
+-                    if app_id_parm == app_id {
++                    if application_id(app_id_parm) == application_id(app_id) {
+                         return Some(child);
+                     }
+@@ -152,7 +161,7 @@
+
+         for child in self.root.iter_mut() {
+-            if child.characteristic_type == "APPLICATION" {
++            if child.characteristic_type.eq_ignore_ascii_case("APPLICATION") {
+                 if let Some(app_id_parm) = child.get_parameter("AppID") {
+-                    if app_id_parm == app_id {
++                    if application_id(app_id_parm) == application_id(app_id) {
+                         child.characteristic_parameters =
+                             application.characteristic_parameters.clone();
+@@ -171,5 +180,5 @@
+     pub fn remove_non_application_characteristics(&mut self) {
+         self.root
+-            .retain(|child| child.characteristic_type == "APPLICATION");
++            .retain(|child| child.characteristic_type.eq_ignore_ascii_case("APPLICATION"));
+     }
+
+@@ -292,5 +301,5 @@
+                 format!("iterating ROOT, {}", characteristic.characteristic_type),
+             );
+-            if characteristic.characteristic_type == "APPLICATION" {
++            if characteristic.characteristic_type.eq_ignore_ascii_case("APPLICATION") {
+                 return Some(characteristic);
+             }
+@@ -369,5 +378,5 @@
+     fn next(&mut self) -> Option<&'a str> {
+         while let Some(parameter) = self.root.next() {
+-            if parameter.name == "app-id" {
++            if parameter.name.eq_ignore_ascii_case("app-id") {
+                 return Some(&parameter.value);
+             }
+--- a/src/provisioning/ims_application.rs
++++ b/src/provisioning/ims_application.rs
+@@ -311,9 +311,9 @@
+         if let Some(ims_mo) = self.get_application_characteristic("urn:oma:mo:ext-3gpp-ims:1.0") {
+             for child in &ims_mo.child_characteristics {
+-                if child.characteristic_type == "3GPP_IMS" {
++                if child.characteristic_type.eq_ignore_ascii_case("3GPP_IMS") {
+                     if let Some(ext) = child.get_child_characteristic("Ext") {
+                         if let Some(gsma) = ext.get_child_characteristic("GSMA") {
+                             if let Some(app_ref_parm) = gsma.get_parameter("AppRef") {
+-                                if app_ref_parm == app_ref {
++                                if app_ref_parm.trim() == app_ref.trim() {
+                                     return Some(ImsApplication { root: &child });
+                                 }
+--- a/src/provisioning/device_configuration.rs
++++ b/src/provisioning/device_configuration.rs
+@@ -907,5 +907,5 @@
+                             app_id == "ap2001"
+                                 || app_id == "ap2002"
+-                                || app_id == "urn%3Aoma%3Amo%3Aext-3gpp-ims%3A1.0"
++                                || super::wap_provisioning_doc::application_id(app_id) == "urn:oma:mo:ext-3gpp-ims:1.0"
+                         }) {
+                             platform_log(
+@@ -949,5 +949,5 @@
+                             app_id == "ap2001"
+                                 || app_id == "ap2002"
+-                                || app_id == "urn%3Aoma%3Amo%3Aext-3gpp-ims%3A1.0"
++                                || super::wap_provisioning_doc::application_id(app_id) == "urn:oma:mo:ext-3gpp-ims:1.0"
+                         }) {
+                             platform_log(
+@@ -1044,5 +1044,5 @@
+                             if !access_control_info
+                                 .app_ids()
+-                                .any(|app_id_| app_id_ == app_id)
++                                .any(|app_id_| super::wap_provisioning_doc::application_id(app_id_) == super::wap_provisioning_doc::application_id(app_id))
+                             {
+                                 platform_log(LOG_TAG, "forbidden by access_control");
+@@ -1063,5 +1063,5 @@
+                     provisioning_doc.remove_non_application_characteristics_for_default_server();
+                     for characteristic in doc.children() {
+-                        if characteristic.characteristic_type != "APPLICATION" {
++                        if !characteristic.characteristic_type.eq_ignore_ascii_case("APPLICATION") {
+                             provisioning_doc
+                                 .update_characteristics_for_default_server(characteristic);
+@@ -1082,5 +1082,5 @@
+
+                 for characteristic in doc.children() {
+-                    if characteristic.characteristic_type == "APPLICATION" {
++                    if characteristic.characteristic_type.eq_ignore_ascii_case("APPLICATION") {
+                         platform_log(LOG_TAG, "processing applications in wap provisioning doc");
+                         if let Some(app_id) = characteristic.get_parameter("AppID") {
+@@ -1092,5 +1092,5 @@
+                                 if !access_control_info
+                                     .app_ids()
+-                                    .any(|app_id_| app_id_ == app_id)
++                                    .any(|app_id_| super::wap_provisioning_doc::application_id(app_id_) == super::wap_provisioning_doc::application_id(app_id))
+                                 {
+                                     platform_log(LOG_TAG, "forbidden by access_control");
+@@ -1202,4 +1202,12 @@
+     }
+
++    if let Some((version, _, _)) = doc.get_vers_token() {
++        if version < 0 {
++            return Err(DeviceConfigurationStatus::Forbidden("DisabledProfile"));
++        }
++        if version == 0 {
++            return Err(DeviceConfigurationStatus::Forbidden("ResetProfile"));
++        }
++    }
+     Ok(provided_msisdn)
+ }
+@@ -1353,7 +1361,10 @@
+         );
+         let path = format!("{}/{}", &context.fs_root_dir, imsi);
++        let mut failure = "NoProfileDocument";
+         if let Some(provisioning_doc) = load_provisionging_doc(&path) {
++            failure = "NoRcsApplication";
+             for doc in provisioning_doc.provisioning_files() {
+                 if let Some(rcs_application) = doc.get_rcs_application() {
++                    failure = "NoMatchingIms";
+                     let to_app_ref = rcs_application.get_to_app_ref();
+                     for doc in provisioning_doc.provisioning_files() {
+@@ -1369,5 +1380,5 @@
+             }
+         }
+-        return Err(DeviceConfigurationStatus::Forbidden("MissingProfile"));
++        return Err(DeviceConfigurationStatus::Forbidden(failure));
+     } else {
+         Err(DeviceConfigurationStatus::InvalidArgument)
+--- a/src/rcs_engine.rs
++++ b/src/rcs_engine.rs
+@@ -1352,5 +1352,9 @@
+                     }
+                 } else {
+-                    if messaging_config.chat_auth == 1 && recipient_supports_one_to_one {
++                    // Contact: try a carrier-authorized CPM session when standalone cannot carry this text.
++                    // Never resend on a second route after a network attempt.
++                    if messaging_config.chat_auth == 1 && (recipient_supports_one_to_one
++                        || messaging_config.standalone_msg_auth != 1
++                        || message_content.len() > messaging_config.standalone_msg_max_size) {
+                         send_through_one_to_one_chat_service = true;
+                     }
+--- a/src/provisioning/ims_application.rs
++++ b/src/provisioning/ims_application.rs
+@@ -309,5 +309,10 @@
+ impl<'a> GetImsApplication for &WapProvisioningDoc {
+     fn get_ims_application(&self, app_ref: &str) -> Option<ImsApplication> {
+-        if let Some(ims_mo) = self.get_application_characteristic("urn:oma:mo:ext-3gpp-ims:1.0") {
++        if app_ref.trim().is_empty() { return None; }
++        for ims_mo in self.applications() {
++            let id = ims_mo.get_parameter("AppID").unwrap_or("");
++            if super::wap_provisioning_doc::application_id(id) != "urn:oma:mo:ext-3gpp-ims:1.0" {
++                continue;
++            }
+             for child in &ims_mo.child_characteristics {
+                 if child.characteristic_type.eq_ignore_ascii_case("3GPP_IMS") {
+--- a/src/provisioning/device_configuration.rs
++++ b/src/provisioning/device_configuration.rs
+@@ -1366,7 +1366,24 @@
+             for doc in provisioning_doc.provisioning_files() {
+                 if let Some(rcs_application) = doc.get_rcs_application() {
+-                    failure = "NoMatchingIms";
++                    if failure == "NoRcsApplication" { failure = "NoImsApplication"; }
+                     let to_app_ref = rcs_application.get_to_app_ref();
+                     for doc in provisioning_doc.provisioning_files() {
++                        // Return only structural reasons. Never expose subscriber or account values.
++                        for app in doc.applications() {
++                            let id = app.get_parameter("AppID").unwrap_or("");
++                            if super::wap_provisioning_doc::application_id(id) != "urn:oma:mo:ext-3gpp-ims:1.0" { continue; }
++                            if failure == "NoImsApplication" { failure = "NoImsAccount"; }
++                            for account in &app.child_characteristics {
++                                if !account.characteristic_type.eq_ignore_ascii_case("3GPP_IMS") { continue; }
++                                let reference = account.get_child_characteristic("Ext")
++                                    .and_then(|ext| ext.get_child_characteristic("GSMA"))
++                                    .and_then(|gsma| gsma.get_parameter("AppRef"));
++                                if reference.is_some_and(|v| !v.trim().is_empty()) {
++                                    failure = "NoMatchingIms";
++                                } else if failure == "NoImsAccount" {
++                                    failure = "NoImsReference";
++                                }
++                            }
++                        }
+                         if let Some(ims_application) = doc.get_ims_application(to_app_ref) {
+                             return Ok((
+--- a/src/provisioning/rcs_application.rs
++++ b/src/provisioning/rcs_application.rs
+@@ -31,4 +31,8 @@
+     pub fn get_to_app_ref(&self) -> &'a str {
+-        if let Some(to_app_ref) = self.root.get_parameter("To-AppRef") {
+-            return to_app_ref;
++        let direct = self.root.get_parameter("To-AppRef");
++        let nested = self.root.get_child_characteristic("IMS").and_then(|ims| ims.get_parameter("To-AppRef"));
++        match (direct, nested) {
++            (Some(a), Some(b)) if a.trim() != b.trim() => return "",
++            (Some(value), _) | (_, Some(value)) => return value,
++            _ => {}
+         }
+--- a/src/provisioning/ims_application.rs
++++ b/src/provisioning/ims_application.rs
+@@ -41,3 +41,50 @@
+     pub fn clone_characteristic(&self) -> Characteristic {
+-        self.root.clone()
++        let mut root = self.root.clone();
++        if root.get_parameter("AppID") != Some("ap2001") || !root.characteristic_type.eq_ignore_ascii_case("APPLICATION") {
++            return root;
++        }
++        // RCC.72 section 2.1.16. Convert the selected legacy account for the engine.
++        root.characteristic_type = "3GPP_IMS".into();
++        let Some(mut gsma) = root.get_child_characteristic("APPAUTH").cloned() else { return root };
++        gsma.characteristic_type = "GSMA".into();
++        gsma.characteristic_parameters.extend(root.characteristic_parameters.iter()
++            .filter(|p| p.name.eq_ignore_ascii_case("AppRef")).cloned());
++        if let Some(ext) = root.get_child_characteristic("Ext") {
++            if let Some(proto) = ext.get_child_characteristic("transportProto") {
++                gsma.child_characteristics.push(proto.clone());
++            }
++        }
++        root.child_characteristics.retain(|c| !c.characteristic_type.eq_ignore_ascii_case("APPAUTH")
++            && !c.characteristic_type.eq_ignore_ascii_case("Ext"));
++        root.child_characteristics.push(Characteristic {
++            characteristic_type: "Ext".into(), characteristic_parameters: vec![], child_characteristics: vec![gsma],
++        });
++        for list in &mut root.child_characteristics {
++            let fields: &[&str] = if list.characteristic_type.eq_ignore_ascii_case("Public_User_Identity_List") {
++                &["Public_User_Identity"]
++            } else if list.characteristic_type.eq_ignore_ascii_case("LBO_P-CSCF_Address") {
++                &["Address", "AddressType"]
++            } else { continue };
++            let mut nodes = Vec::new();
++            for group in &list.child_characteristics {
++                if group.characteristic_type == "NODE" { continue; }
++                for first in &group.characteristic_parameters {
++                    let Some(prefix) = first.name.get(..fields[0].len()) else { continue };
++                    if !prefix.eq_ignore_ascii_case(fields[0]) { continue; }
++                    let suffix = &first.name[prefix.len()..];
++                    if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_digit()) { continue; }
++                    let params: Vec<_> = fields.iter().filter_map(|key| {
++                        group.get_parameter(&format!("{key}{suffix}")).map(|value| super::characteristic::Parameter {
++                            name: key.to_string(), value: value.to_owned(),
++                        })
++                    }).collect();
++                    if params.len() == fields.len() {
++                        nodes.push(Characteristic { characteristic_type: "NODE".into(),
++                            characteristic_parameters: params, child_characteristics: vec![] });
++                    }
++                }
++            }
++            list.child_characteristics.extend(nodes);
++        }
++        root
+     }
+--- a/src/provisioning/ims_application.rs
++++ b/src/provisioning/ims_application.rs
+@@ -377,5 +377,13 @@
+         }
+
+-        None
+-    }
+-}
++        let mut eligible = self.applications().filter(|app| {
++            app.get_parameter("AppID") == Some("ap2001")
++                && app.get_parameter("AppRef").map(str::trim) == Some(app_ref.trim())
++                && app.get_child_characteristic("APPAUTH").is_some()
++                && app.get_child_characteristic("Ext").and_then(|ext| ext.get_parameter("rcsVolteSingleRegistration")) != Some("1")
++        });
++        let root = eligible.next()?;
++        if eligible.next().is_some() { return None; }
++        Some(ImsApplication { root })
++    }
++}
+--- a/src/provisioning/device_configuration.rs
++++ b/src/provisioning/device_configuration.rs
+@@ -1373,2 +1373,8 @@
+                             let id = app.get_parameter("AppID").unwrap_or("");
++                            if id == "ap2001" {
++                                if app.get_child_characteristic("APPAUTH").is_none() ||
++                                    app.get_child_characteristic("Ext").and_then(|ext| ext.get_parameter("rcsVolteSingleRegistration")) == Some("1") {
++                                    failure = "NoIndependentIms";
++                                } else if failure == "NoImsApplication" { failure = "NoMatchingIms"; }
++                            }
+                             if super::wap_provisioning_doc::application_id(id) != "urn:oma:mo:ext-3gpp-ims:1.0" { continue; }

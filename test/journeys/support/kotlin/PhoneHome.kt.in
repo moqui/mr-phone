@@ -1,0 +1,107 @@
+package org.moqui.mobile
+
+// The native home on the host JVM. Its real class needs the whole app; here a test activity holds the released
+// methods each step runs, copied unchanged by test/journeys/support/Slice.java (the //@slice lines). What is not
+// copied is the test's own: which page shows, and the icon drawing.
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.shapes.OvalShape
+import android.net.Uri
+import android.provider.ContactsContract
+import android.provider.Settings
+import android.telecom.TelecomManager
+import android.telephony.PhoneNumberUtils
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
+import org.moqui.simdialer.SimCalls
+import org.moqui.simdialer.SimRole
+import org.moqui.simdialer.SimRoleActivity
+
+class PhoneHomeActivity : Activity() {
+    /** The page shown after a step (the real show() draws it). */
+    var page = HOME
+    val forwarded = ArrayList<String>()
+    val composed = ArrayList<String>()
+    var body = LinearLayout(this)
+    var digits = ""
+    private fun show(name: String) { page = name }
+
+//@slice android/native/PhoneHomeActivity.kt | private val dark by lazy
+//@slice android/native/PhoneHomeActivity.kt | val paper by lazy
+//@slice android/native/PhoneHomeActivity.kt | val ink by lazy
+//@slice android/native/PhoneHomeActivity.kt | val muted by lazy
+//@slice android/native/PhoneHomeActivity.kt | val soft by lazy
+//@slice android/native/PhoneHomeActivity.kt | val line by lazy
+//@slice android/native/PhoneHomeActivity.kt | val accent by lazy
+//@slice android/native/PhoneHomeActivity.kt | val onAccent by lazy
+//@slice android/native/PhoneHomeActivity.kt | val selected by lazy
+//@slice android/native/PhoneHomeActivity.kt | val brass by lazy
+//@slice android/native/PhoneHomeActivity.kt | fun dp(value: Int)
+//@slice android/native/PhoneHomeActivity.kt | fun box(vertical: Boolean = true)
+//@slice android/native/PhoneHomeActivity.kt | fun size(height: Int = -2
+//@slice android/native/PhoneHomeActivity.kt | fun flex()
+//@slice android/native/PhoneHomeActivity.kt | fun pill(color: Int
+//@slice android/native/PhoneHomeActivity.kt | fun label(value: String
+//@slice android/native/PhoneHomeActivity.kt | fun button(value: String
+//@slice android/native/PhoneHomeActivity.kt | fun field(hintText: String)
+//@slice android/native/PhoneHomeActivity.kt | fun toast(message: String)
+//@slice android/native/PhoneHomeActivity.kt | fun dialog(builder: AlertDialog.Builder)
+//@slice android/native/PhoneHomeActivity.kt | fun open(intent: Intent)
+//@slice android/native/PhoneHomeActivity.kt | private data class Entry(
+//@slice android/native/PhoneHomeActivity.kt | private fun recent(): List<Entry>
+//@slice android/native/PhoneHomeActivity.kt | private fun callAlertNotice()
+//@slice android/native/PhoneHomeActivity.kt | private fun actions(item: Entry)
+//@slice? android/native/PhoneHomeActivity.kt | private fun showCallOutcome(
+//@slice android/native/PhoneHomeActivity.kt | internal fun call(raw: String)
+
+    fun messagesForward(text: String) { forwarded.add(text); page = "Chats" }
+    fun textNumber(number: String) { composed.add(number); page = "Chats" }
+
+    /** The rows of Calls as recent() gives them: name, detail, kind and whether it is missed. */
+    fun recentRows(): List<String> = recent().map { "${it.name} | ${it.detail} | ${it.kind}" + if (it.missed) " | missed" else "" }
+    /** A row's actions, for a row of Calls with [name] and [number] (no contact). */
+    fun rowActions(name: String, number: String) = actions(Entry(name, number, ""))
+    /** The notice that Calls and Keypad show above their content, as its words; empty for none. */
+    fun alertNotice(): String { body.removeAllViews(); callAlertNotice(); return body.words() }
+    fun noticeButton(): Button? = (body.childCount > 0).let { if (!it) null else firstButton(body.getChildAt(0)) }
+    private fun firstButton(v: View): Button? = when (v) {
+        is Button -> v
+        is android.view.ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { firstButton(v.getChildAt(it)) }
+        else -> null
+    }
+
+    companion object {
+        const val HOME = "Chats"
+    }
+}
+
+fun PhoneHomeActivity.glyphDrawable(symbol: String, tint: Int, size: Int = 24): Drawable = ColorDrawable(tint)
+internal fun PhoneHomeActivity.attachment(part: ChatPart, parent: LinearLayout, side: Int, actions: (() -> Unit)? = null) {
+    parent.addView(label(part.description, 14))
+}
+
+//@slice android/native/PhoneStyle.kt | fun PhoneHomeActivity.ripple(
+//@slice android/native/PhoneStyle.kt | fun PhoneHomeActivity.icon(
+//@slice android/native/PhoneStyle.kt | fun PhoneHomeActivity.iconSize()
+//@slice android/native/PhoneStyle.kt | fun PhoneHomeActivity.notice(
+//@slice android/native/PhoneStyle.kt | fun PhoneHomeActivity.caption(
+//@slice android/native/PhoneStyle.kt | fun View.ready(
+//@slice android/native/PhoneStyle.kt | data class Bubble
+//@slice android/native/PhoneStyle.kt | fun PhoneHomeActivity.bubbles(

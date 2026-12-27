@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd "$(dirname "$0")" && pwd)
+out_jnilibs=${1:?usage: build-jni <output-jniLibs-dir> [aarch64|armv7|x86_64|i686]}
+arch=${2:-aarch64}
+
+case "$arch" in
+    aarch64|arm64)
+        rust_target="aarch64-linux-android"
+        abi="arm64-v8a"
+        clang_prefix="aarch64-linux-android26"
+        env_key="AARCH64_LINUX_ANDROID"
+        ;;
+    armv7|arm)
+        rust_target="armv7-linux-androideabi"
+        abi="armeabi-v7a"
+        clang_prefix="armv7a-linux-androideabi26"
+        env_key="ARMV7_LINUX_ANDROIDEABI"
+        ;;
+    x86_64)
+        rust_target="x86_64-linux-android"
+        abi="x86_64"
+        clang_prefix="x86_64-linux-android26"
+        env_key="X86_64_LINUX_ANDROID"
+        ;;
+    i686|x86)
+        rust_target="i686-linux-android"
+        abi="x86"
+        clang_prefix="i686-linux-android26"
+        env_key="I686_LINUX_ANDROID"
+        ;;
+    *)
+        echo "Unsupported Android arch: $arch" >&2
+        exit 1
+        ;;
+esac
+
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+    if [[ -d "$HOME/Android/Sdk" ]]; then
+        export ANDROID_HOME="$HOME/Android/Sdk"
+    else
+        echo "ANDROID_HOME is not set" >&2
+        exit 1
+    fi
+fi
+
+if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
+    ndk_dir=$(ls -1d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)
+    if [[ -n "$ndk_dir" ]]; then
+        export ANDROID_NDK_HOME="$ndk_dir"
+    else
+        echo "ANDROID_NDK_HOME is not set and no NDK found in $ANDROID_HOME/ndk" >&2
+        exit 1
+    fi
+fi
+
+toolchain="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+linker="$toolchain/${clang_prefix}-clang"
+if [[ ! -x "$linker" ]]; then
+    echo "NDK linker not found: $linker" >&2
+    exit 1
+fi
+
+if ! rustup target list --installed | grep -qx "$rust_target"; then
+    rustup target add "$rust_target"
+fi
+
+export "CARGO_TARGET_${env_key}_LINKER=$linker"
+export "CC_${rust_target//-/_}=$linker"
+export "AR_${rust_target//-/_}=$toolchain/llvm-ar"
+export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--no-undefined,-z,max-page-size=16384,-soname,libmr_phone_rcs.so"
+
+cd "$script_dir"
+# Patch a private copy of the locked crate. Never edit the shared Cargo registry.
+core=$(cargo metadata --locked --features rcs --format-version 1 --filter-platform "$rust_target" |
+    python3 -c 'import sys,json,os; print(next(os.path.dirname(p["manifest_path"]) for p in json.load(sys.stdin)["packages"] if p["name"]=="rust-rcs-core" and p["version"]=="0.3.1"))')
+local_core="$script_dir/target/network-core"
+mkdir -p "$local_core"
+cp -R "$core/." "$local_core/"
+chmod u+w "$local_core/src/ffi/net_ctrl.rs"
+cp network.rs "$local_core/src/ffi/net_ctrl.rs"
+# The client uses type 2 for cellular signalling but type 1 for cellular media.
+# Normalize the media check to use the same transport as signalling.
+client=$(cargo metadata --locked --features rcs --format-version 1 --filter-platform "$rust_target" |
+    python3 -c 'import sys,json,os; print(next(os.path.dirname(p["manifest_path"]) for p in json.load(sys.stdin)["packages"] if p["name"]=="rust-rcs-client" and p["version"]=="0.5.3"))')
+local_client="$script_dir/target/network-client"
+mkdir -p "$local_client"
+cp -R "$client/." "$local_client/"
+sed -i 's/network_type == 1/network_type == 2/' "$local_client/src/connection/msrp_connection_config.rs"
+# Keep discovery, setup and missing-profile failures distinct in the app.
+patch --batch --forward -d "$local_client" -p1 < "$script_dir/provisioning.patch"
+patch --batch --forward -d "$local_client" -p1 < "$script_dir/profiles.patch"
+export CARGO_TARGET_DIR="$script_dir/target"
+cargo build --locked --config "paths=['$local_core','$local_client']" --release --features rcs --target "$rust_target"
+
+mkdir -p "$out_jnilibs/$abi"
+cp "$script_dir/target/$rust_target/release/libmr_phone_rcs.so" "$out_jnilibs/$abi/libmr_phone_rcs.so"
+echo "Built $out_jnilibs/$abi/libmr_phone_rcs.so"

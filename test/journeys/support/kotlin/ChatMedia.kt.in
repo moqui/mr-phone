@@ -1,0 +1,8 @@
+package org.moqui.mobile
+
+import android.net.Uri
+
+// The released attachment parts and media search of ChatMedia.kt (copied by Slice.java); the thumbnails are not.
+//@slice android/native/ChatMedia.kt | data class ChatPart(
+//@slice android/native/ChatMedia.kt | private val link = Regex(
+//@slice android/native/ChatMedia.kt | internal fun matchesMedia(

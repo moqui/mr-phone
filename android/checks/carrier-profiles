@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run after build-jni creates the patched source trees.
+set -eu
+cd "$(dirname "$0")/../rcs-rust"
+export CARGO_TARGET_DIR="$PWD/target"
+for source in network-core network-client; do
+    test -f "target/$source/Cargo.toml" || { echo 'Run build-jni first.' >&2; exit 1; }
+done
+config="paths=['$PWD/target/network-core','$PWD/target/network-client']"
+cargo test --locked --config "$config" --features rcs --lib --no-run -j1 \
+    --message-format=json-render-diagnostics > target/profile-artifacts.jsonl
+client=$(python3 - <<'PYTHON'
+import json
+with open("target/profile-artifacts.jsonl") as src:
+    for item in map(json.loads, src):
+        if item.get("target", {}).get("name") == "rust_rcs_client":
+            print(next(f for f in item["filenames"] if f.endswith(".rlib")))
+            break
+    else:
+        raise SystemExit("Missing carrier library")
+PYTHON
+)
+deps="$CARGO_TARGET_DIR/debug/deps"
+rustc --test --edition 2021 ../checks/CarrierProfiles.rs -L "dependency=$deps" \
+    --extern "rust_rcs_client=$client" -o target/check-profiles
+cargo test --locked --config "$config" --features rcs --lib -j1
+target/check-profiles
